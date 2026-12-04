@@ -25,10 +25,17 @@
 @php($scan = session('scan'))
 @if ($scan)
 <div class="card scan-banner {{ $scan['level'] === 'success' ? '' : ($scan['level'] === 'warning' ? 'is-warning' : 'is-bad') }}" id="scanResultBanner" data-scan-ok="{{ $scan['ok'] ? '1' : '0' }}">
-  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem">
-    <div>
-      <div style="font-size:1.35rem;font-weight:700;letter-spacing:-0.02em">{{ $scan['name'] ?? '' }}</div>
-      <div class="mute num">{{ $scan['uid'] }}{{ $scan['detail'] ? ' · ' . $scan['detail'] : '' }}</div>
+  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem">
+    <div style="display:flex;align-items:center;gap:.85rem">
+      @if (! empty($scan['photo_url']))
+        <img src="{{ $scan['photo_url'] }}" alt="{{ $scan['name'] ?? '' }}" style="width:56px;height:56px;border-radius:12px;object-fit:cover;border:1px solid var(--border)">
+      @elseif (! empty($scan['name']))
+        <span class="user-avatar" style="width:52px;height:52px;border-radius:12px;font-size:1.25rem">{{ mb_strtoupper(mb_substr($scan['name'], 0, 1)) }}</span>
+      @endif
+      <div>
+        <div style="font-size:1.35rem;font-weight:700;letter-spacing:-0.02em">{{ $scan['name'] ?? '' }}</div>
+        <div class="mute num">{{ $scan['uid'] }}{{ $scan['detail'] ? ' · ' . $scan['detail'] : '' }}</div>
+      </div>
     </div>
     <span class="tag {{ $scan['level'] === 'success' ? 'ok' : ($scan['level'] === 'warning' ? 'warn' : 'bad') }}">{{ $scan['message'] }}</span>
   </div>
@@ -63,19 +70,29 @@
   <h2>Recent scans ({{ $todayDate }})</h2>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>ID</th><th>Type</th><th>Name</th><th>Status</th><th>In</th><th>Out</th></tr></thead>
+      <thead><tr><th>ID</th><th>Type</th><th>Person</th><th>Class / Year</th><th>Status</th><th>In</th><th>Out</th></tr></thead>
       <tbody>
       @forelse ($recent as $r)
         <tr>
           <td><span class="uid">{{ $r['uid'] }}</span></td>
           <td><span class="tag">{{ ucfirst($r['type']) }}</span></td>
-          <td><strong>{{ $r['name'] }}</strong></td>
+          <td>
+            <div style="display:flex;align-items:center;gap:.5rem">
+              @if (! empty($r['photo_url']))
+                <img src="{{ $r['photo_url'] }}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:1px solid var(--border)">
+              @else
+                <span class="user-avatar" style="width:28px;height:28px;font-size:.74rem">{{ mb_strtoupper(mb_substr($r['name'], 0, 1)) }}</span>
+              @endif
+              <strong>{{ $r['name'] }}</strong>
+            </div>
+          </td>
+          <td class="num">{{ $r['detail'] ?? '-' }}</td>
           <td><span class="tag {{ $r['status'] === 'late' ? 'warn' : 'ok' }}">{{ $r['status'] }}</span></td>
           <td class="num">{{ $r['in'] }}</td>
           <td class="num">{{ $r['out'] ?? '-' }}</td>
         </tr>
       @empty
-        <tr><td colspan="6" class="mute">Nobody has scanned yet today.</td></tr>
+        <tr><td colspan="7" class="mute">Nobody has scanned yet today.</td></tr>
       @endforelse
       </tbody>
     </table>

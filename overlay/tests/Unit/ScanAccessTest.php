@@ -13,7 +13,7 @@ class ScanAccessTest extends TestCase
         foreach (['identity', 'class', 'dues_detail', 'payments', 'collect_fee'] as $k) {
             $this->assertContains($k, $s);
         }
-        foreach (['results', 'attendance', 'history', 'admission'] as $k) {
+        foreach (['contact', 'results', 'attendance', 'history', 'admission'] as $k) {
             $this->assertNotContains($k, $s);
         }
     }
@@ -32,7 +32,8 @@ class ScanAccessTest extends TestCase
     public function test_subject_teacher_and_unrelated_teacher_are_limited(): void
     {
         $this->assertSame(['identity', 'contact', 'class', 'admission', 'attendance'], ScanAccess::sections(['teacher'], false, true));
-        $this->assertSame(['identity'], ScanAccess::sections(['teacher'], false, false));
+        $this->assertSame(['identity', 'class', 'attendance'], ScanAccess::sections(['teacher'], false, false));
+        $this->assertSame(['identity', 'class'], ScanAccess::sections(['attendance_scanner']));
     }
 
     public function test_principal_sees_everything_except_collecting_cash(): void

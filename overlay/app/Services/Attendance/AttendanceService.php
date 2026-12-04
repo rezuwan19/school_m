@@ -37,21 +37,24 @@ class AttendanceService
         }
 
         if ($parsed['type'] === 'student') {
-            $p = Student::query()->where('uid', $parsed['uid'])->first();
+            $p = Student::query()->with('documents')->where('uid', $parsed['uid'])->first();
             $active = $p && $p->status === 'active';
             $e = $p ? $p->currentEnrollment() : null;
-            $detail = $e ? $e->label() : null;
+            $detail = $e ? $e->label() . ' · ' . $e->academicYear->name : null;
+            $photoDoc = $p?->photoDocument();
+            $photoUrl = $photoDoc ? route('students.documents.show', [$p->uid, $photoDoc->id]) : null;
         } else {
             $p = Teacher::query()->where('uid', $parsed['uid'])->first();
             $active = $p && $p->status === 'active';
-            $detail = $p->designation ?? 'Teacher';
+            $detail = $p?->designation ?? 'Teacher';
+            $photoUrl = null;
         }
         if (! $p) {
             return $this->fail('error', 'Unknown ID - this ID is not in the system: ' . $parsed['uid']);
         }
         $name = $parsed['type'] === 'student' ? $p->name : ($p->user->name ?? $p->employee_no);
         if (! $active) {
-            return $this->fail('error', 'This person is no longer active (Left): ' . $name, $name, $p->uid, $detail);
+            return $this->fail('error', 'This person is no longer active (Left): ' . $name, $name, $p->uid, $detail, $photoUrl);
         }
 
         if ($by !== null) {
@@ -59,7 +62,7 @@ class AttendanceService
             if ($actor) {
                 $deny = $this->authorizationError($actor, $parsed['type'], $p);
                 if ($deny !== null) {
-                    return $this->fail('error', $deny, $name, $p->uid, $detail);
+                    return $this->fail('error', $deny, $name, $p->uid, $detail, $photoUrl);
                 }
             }
         }
@@ -80,15 +83,15 @@ class AttendanceService
                 ]);
                 $late = $d['status'] === 'late';
 
-                return $this->ok($late ? 'warning' : 'success', ($late ? 'Late ' : 'Present ') . $time, $name, $p->uid, $detail, $time);
+                return $this->ok($late ? 'warning' : 'success', ($late ? 'Late ' : 'Present ') . $time, $name, $p->uid, $detail, $time, $photoUrl);
             case 'check_out':
                 $rec->update(['check_out_at' => $now->format('Y-m-d H:i:s')]);
 
-                return $this->ok('success', 'Check-out ' . $time, $name, $p->uid, $detail, $time);
+                return $this->ok('success', 'Check-out ' . $time, $name, $p->uid, $detail, $time, $photoUrl);
             case 'already_present':
-                return $this->ok('warning', 'Already present today', $name, $p->uid, $detail, $rec->check_in_at->format('H:i'));
+                return $this->ok('warning', 'Already present today', $name, $p->uid, $detail, $rec->check_in_at->format('H:i'), $photoUrl);
             default:
-                return $this->ok('warning', 'Duplicate scan ignored', $name, $p->uid, $detail, $time);
+                return $this->ok('warning', 'Duplicate scan ignored', $name, $p->uid, $detail, $time, $photoUrl);
         }
     }
 
@@ -192,13 +195,13 @@ class AttendanceService
         return 'You can only take attendance for students in your assigned Class Teacher section (ask Principal or Headmaster for permission).';
     }
 
-    private function ok(string $level, string $message, ?string $name, ?string $uid, ?string $detail, ?string $time): array
+    private function ok(string $level, string $message, ?string $name, ?string $uid, ?string $detail, ?string $time, ?string $photoUrl = null): array
     {
-        return ['ok' => true, 'level' => $level, 'message' => $message, 'name' => $name, 'uid' => $uid, 'detail' => $detail, 'time' => $time];
+        return ['ok' => true, 'level' => $level, 'message' => $message, 'name' => $name, 'uid' => $uid, 'detail' => $detail, 'time' => $time, 'photo_url' => $photoUrl];
     }
 
-    private function fail(string $level, string $message, ?string $name = null, ?string $uid = null, ?string $detail = null): array
+    private function fail(string $level, string $message, ?string $name = null, ?string $uid = null, ?string $detail = null, ?string $photoUrl = null): array
     {
-        return ['ok' => false, 'level' => $level, 'message' => $message, 'name' => $name, 'uid' => $uid, 'detail' => $detail, 'time' => null];
+        return ['ok' => false, 'level' => $level, 'message' => $message, 'name' => $name, 'uid' => $uid, 'detail' => $detail, 'time' => null, 'photo_url' => $photoUrl];
     }
 }

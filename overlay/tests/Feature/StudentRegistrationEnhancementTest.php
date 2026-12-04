@@ -536,5 +536,68 @@ class StudentRegistrationEnhancementTest extends TestCase
         $accScan = $this->actingAs($accountant)->get(route('scan.show', $mehedi->uid))->assertOk()->getContent();
         $this->assertStringNotContainsString('9988776655443', $accScan);
         $this->assertStringNotContainsString('20115556667778889', $accScan);
+        $this->assertStringNotContainsString('Contact details', $accScan);
+        $this->assertStringNotContainsString('Religion:', $accScan);
+        $this->assertStringContainsString('Take payment', $accScan);
+    }
+
+    public function test_role_scoped_visibility_for_scanner_accountant_and_unrelated_teacher(): void
+    {
+        $photo = UploadedFile::fake()->image('avatar.jpg', 200, 240);
+        $this->actingAs($this->principal)->post(route('students.store'), [
+            'name' => 'Rafiul Islam',
+            'religion' => 'Islam',
+            'blood_group' => 'B+',
+            'father_name' => 'Jahangir Islam',
+            'guardian_phone' => '01722334455',
+            'academic_year_id' => $this->year2026->id,
+            'section_id' => $this->section->id,
+            'roll_no' => 77,
+            'documents' => [
+                'student_photo' => $photo,
+            ],
+        ])->assertRedirect();
+
+        $student = Student::where('name', 'Rafiul Islam')->firstOrFail();
+        $photoDoc = StudentDocument::where('student_id', $student->id)->where('doc_type', 'student_photo')->firstOrFail();
+
+        // 1. Attendance Scanner: sees photo, name, class/year on kiosk; no fees/parents/contact
+        $scanner = $this->makeStaff('attendance_scanner', 'gate@test.local');
+        $this->actingAs($scanner)->post(route('attendance.scan'), ['uid' => $student->uid])
+            ->assertRedirect(route('attendance.kiosk'));
+        $scanBanner = session('scan');
+        $this->assertTrue($scanBanner['ok']);
+        $this->assertSame('Rafiul Islam', $scanBanner['name']);
+        $this->assertStringContainsString('Class 8 - A', (string) $scanBanner['detail']);
+        $this->assertStringContainsString('2026', (string) $scanBanner['detail']);
+        $this->assertNotNull($scanBanner['photo_url']);
+
+        $this->actingAs($scanner)->get(route('attendance.kiosk'))
+            ->assertOk()
+            ->assertSee('Rafiul Islam')
+            ->assertSee('Class 8 - A')
+            ->assertSee($photoDoc->id);
+
+        $this->actingAs($scanner)->get(route('students.documents.show', [$student->uid, $photoDoc->id]))
+            ->assertOk();
+
+        // 2. Unrelated Teacher: sees name, class/year, and read-only Attendance ONLY; cannot edit/mark or view another teacher
+        $reg = new PersonRegistry();
+        [$uT1, $t1] = $reg->hireTeacher(['name' => 'Teacher One', 'email' => 't1@test.local', 'password' => 'secret123'], ['employee_no' => 'T-101']);
+        $uT1->assignRole('teacher');
+        [$uT2, $t2] = $reg->hireTeacher(['name' => 'Teacher Two', 'email' => 't2@test.local', 'password' => 'secret123'], ['employee_no' => 'T-102']);
+        $uT2->assignRole('teacher');
+
+        $t1View = $this->actingAs($uT1)->get(route('scan.show', $student->uid))->assertOk()->getContent();
+        $this->assertStringContainsString('Rafiul Islam', $t1View);
+        $this->assertStringContainsString('Class 8 - A', $t1View);
+        $this->assertStringContainsString('Attendance', $t1View);
+        $this->assertStringNotContainsString('Contact details', $t1View);
+        $this->assertStringNotContainsString('Jahangir Islam', $t1View);
+        $this->assertStringNotContainsString('Take payment', $t1View);
+
+        // Teacher cannot view another teacher's scan/history page, only their own
+        $this->actingAs($uT1)->get(route('scan.show', $t2->uid))->assertForbidden();
+        $this->actingAs($uT1)->get(route('scan.show', $t1->uid))->assertOk()->assertSee('Teacher One');
     }
 }

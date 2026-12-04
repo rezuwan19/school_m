@@ -49,6 +49,11 @@ class ScanController extends Controller
         if (! $t) {
             return redirect()->route('scan')->withErrors(['uid' => 'This ID is not in the system.']);
         }
+        abort_if(
+            ! $u->hasAnyRole(['super_admin', 'principal', 'head_teacher']) && (int) $t->user_id !== (int) $u->id,
+            403,
+            'You are not authorized to view another teacher\'s information.'
+        );
         $this->audit($u->id, 'scan', 'teacher', $t->id);
 
         return view('scan.teacher', ['teacher' => $t, 'full' => $u->can('teachers.manage')]);

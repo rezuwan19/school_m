@@ -26,7 +26,7 @@ class StudentDocumentController extends Controller
                 'doc_type' => $document->doc_type,
             ], $u->id);
         } else {
-            abort_unless($u->can('students.view') || $u->can('scan.use'), 403);
+            abort_unless($u->can('students.view') || $u->can('scan.use') || $u->can('attendance.scan'), 403);
         }
 
         abort_unless(Storage::disk($document->disk)->exists($document->file_path), 404);

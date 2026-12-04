@@ -273,10 +273,10 @@ class DomainFlowTest extends TestCase
         $p = new ScanProfile();
         $keys = fn (array $r) => array_keys($r['data']);
 
-        $this->assertSame(['identity', 'contact', 'class', 'dues_status', 'dues_detail', 'payments', 'collect_fee'], $keys($p->forStudent($s, ['accountant'])));
+        $this->assertSame(['identity', 'class', 'dues_status', 'dues_detail', 'payments', 'collect_fee'], $keys($p->forStudent($s, ['accountant'])));
         $this->assertSame(['identity', 'contact', 'class', 'admission', 'attendance', 'results', 'history', 'dues_status'], $keys($p->forStudent($s, ['teacher'], $head->id)));
         $this->assertSame(['identity', 'contact', 'class', 'admission', 'attendance'], $keys($p->forStudent($s, ['teacher'], $subj->id)));
-        $this->assertSame(['identity'], $keys($p->forStudent($s, ['teacher'], $other->id)));
+        $this->assertSame(['identity', 'class', 'attendance'], $keys($p->forStudent($s, ['teacher'], $other->id)));
         $this->assertSame([], $keys($p->forStudent($s, ['student'])));
         $pr = $p->forStudent($s, ['principal']);
         $this->assertSame(['identity', 'contact', 'class', 'admission', 'attendance', 'results', 'history', 'dues_status', 'dues_detail', 'payments'], $keys($pr));

@@ -78,7 +78,7 @@ class StudentController extends Controller
                 $e = $s->currentEnrollment();
                 $rows[] = [
                     $s->uid,
-                    $s->admission_no ?? '',
+                    $canSensitive ? ($s->admission_no ?? '') : '',
                     $s->name,
                     $s->name_bn ?? '',
                     $e?->academicYear?->name ?? '',
@@ -87,18 +87,18 @@ class StudentController extends Controller
                     $e?->roll_no ?? '',
                     $e?->studyGroup?->name ?? '',
                     $e?->shift ?? '',
-                    $s->gender ?? '',
-                    $s->religion ?? '',
-                    $s->blood_group ?? '',
-                    $s->date_of_birth?->toDateString() ?? '',
+                    $canSensitive ? ($s->gender ?? '') : 'Restricted',
+                    $canSensitive ? ($s->religion ?? '') : 'Restricted',
+                    $canSensitive ? ($s->blood_group ?? '') : 'Restricted',
+                    $canSensitive ? ($s->date_of_birth?->toDateString() ?? '') : 'Restricted',
                     $canSensitive ? ($s->birth_certificate_no ?? '') : 'Restricted',
-                    $s->father_name ?? '',
-                    $s->mother_name ?? '',
-                    $s->guardian_name ?: ($s->father_name ?? ''),
-                    $s->guardian_phone ?? '',
-                    $s->formatAddress($s->present_address) ?: ($s->address ?? ''),
+                    $canSensitive ? ($s->father_name ?? '') : 'Restricted',
+                    $canSensitive ? ($s->mother_name ?? '') : 'Restricted',
+                    $canSensitive ? ($s->guardian_name ?: ($s->father_name ?? '')) : 'Restricted',
+                    $canSensitive ? ($s->guardian_phone ?? '') : 'Restricted',
+                    $canSensitive ? ($s->formatAddress($s->present_address) ?: ($s->address ?? '')) : 'Restricted',
                     $s->statusLabel(),
-                    $s->registrationStatusLabel(),
+                    $canSensitive ? $s->registrationStatusLabel() : '',
                 ];
             }
 

@@ -35,10 +35,11 @@ final class ScanAccess
                 'super_admin' => self::ALL,
                 'principal' => array_diff(self::ALL, ['collect_fee']),
                 'head_teacher' => ['identity', 'contact', 'class', 'admission', 'attendance', 'results', 'history', 'dues_status'],
-                'accountant' => ['identity', 'contact', 'class', 'dues_status', 'dues_detail', 'payments', 'collect_fee'],
+                'accountant' => ['identity', 'class', 'dues_status', 'dues_detail', 'payments', 'collect_fee'],
+                'attendance_scanner' => ['identity', 'class'],
                 'teacher' => $isClassHead
                     ? ['identity', 'contact', 'class', 'admission', 'attendance', 'results', 'history', 'dues_status']
-                    : ($isSubjectTeacher ? ['identity', 'contact', 'class', 'admission', 'attendance'] : ['identity']),
+                    : ($isSubjectTeacher ? ['identity', 'contact', 'class', 'admission', 'attendance'] : ['identity', 'class', 'attendance']),
                 default => [],
             });
         }

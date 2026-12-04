@@ -23,11 +23,30 @@ class AttendanceController extends Controller
         $records = Attendance::query()->where('attendance_date', $today)->orderByDesc('updated_at')->get();
 
         $recent = $records->take(20)->map(function ($a) {
-            $p = $a->person_type === 'student' ? Student::find($a->person_id) : Teacher::with('user')->find($a->person_id);
+            if ($a->person_type === 'student') {
+                $p = Student::with('documents')->find($a->person_id);
+                $e = $p?->currentEnrollment();
+                $photoDoc = $p?->photoDocument();
+
+                return [
+                    'name' => $p->name ?? '?',
+                    'uid' => $p->uid ?? '',
+                    'detail' => $e ? $e->label() . ' · ' . $e->academicYear->name : '-',
+                    'photo_url' => $photoDoc ? route('students.documents.show', [$p->uid, $photoDoc->id]) : null,
+                    'status' => $a->status,
+                    'in' => $a->check_in_at->format('H:i'),
+                    'out' => $a->check_out_at?->format('H:i'),
+                    'type' => $a->person_type,
+                ];
+            }
+
+            $p = Teacher::with('user')->find($a->person_id);
 
             return [
-                'name' => $a->person_type === 'student' ? ($p->name ?? '?') : ($p->user->name ?? '?'),
+                'name' => $p->user->name ?? '?',
                 'uid' => $p->uid ?? '',
+                'detail' => $p->designation ?? 'Teacher',
+                'photo_url' => null,
                 'status' => $a->status,
                 'in' => $a->check_in_at->format('H:i'),
                 'out' => $a->check_out_at?->format('H:i'),
