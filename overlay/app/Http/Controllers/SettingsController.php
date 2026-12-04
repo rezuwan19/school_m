@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Setting;
+use Illuminate\Http\Request;
+
+class SettingsController extends Controller
+{
+    /** key => [label, default, help] */
+    public const FIELDS = [
+        'school.name' => ['School name', 'Demo High School', 'printed on ID cards and receipts'],
+        'attendance.start_time' => ['School start time (HH:MM)', '08:00', ''],
+        'attendance.late_after_minutes' => ['Minutes after start counted as "late"', '10', 'scans within this many minutes of the start time count as present'],
+        'attendance.checkout_after' => ['Check-out starts at (HH:MM)', '12:00', 'before this time a second scan just says "already present"'],
+        'attendance.min_gap_seconds' => ['Ignore duplicate scans (seconds)', '60', ''],
+        'fees.late_fee_type' => ['Late fee type (monthly tuition only)', 'none', 'none = no late fee, flat = one time, per_day = for every late day'],
+        'fees.late_fee_amount' => ['Late fee amount (taka)', '0', 'flat: the one-time amount; per_day: the amount per day'],
+        'fees.late_grace_days' => ['Grace days', '0', 'days after the due date before the late fee starts'],
+        'fees.late_fee_cap' => ['Late fee maximum (0 = no limit)', '0', ''],
+        'fees.monthly_due_day' => ['Monthly tuition due day (1-28)', '10', 'default due date when generating monthly invoices'],
+        'fees.admission_due_days' => ['Admission invoices due after (days)', '7', 'admission fee and session charge are due this many days after the admission date'],
+    ];
+
+    public function edit()
+    {
+        $values = [];
+        foreach (self::FIELDS as $k => [, $d]) {
+            $values[$k] = Setting::get($k, $d);
+        }
+
+        return view('settings', ['fields' => self::FIELDS, 'values' => $values]);
+    }
+
+    public function update(Request $r)
+    {
+        $r->validate([
+            'attendance_start_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'], 'attendance_checkout_after' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'fees_late_fee_type' => 'nullable|in:none,flat,per_day',
+            'fees_late_fee_amount' => 'nullable|numeric|min:0', 'fees_late_grace_days' => 'nullable|integer|min:0|max:365', 'fees_late_fee_cap' => 'nullable|numeric|min:0',
+            'fees_monthly_due_day' => 'nullable|integer|min:1|max:28', 'fees_admission_due_days' => 'nullable|integer|min:0|max:365',
+        ]);
+        foreach (array_keys(self::FIELDS) as $k) {
+            $input = str_replace('.', '_', $k);
+            if ($r->has($input)) {
+                Setting::put($k, (string) $r->input($input));
+            }
+        }
+
+        return back()->with('status', 'Settings saved.');
+    }
+}

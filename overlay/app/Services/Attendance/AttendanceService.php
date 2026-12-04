@@ -1,0 +1,204 @@
+<?php
+
+namespace App\Services\Attendance;
+
+use App\Models\Attendance;
+use App\Models\Enrollment;
+use App\Models\Setting;
+use App\Models\Student;
+use App\Models\Teacher;
+use App\Models\User;
+use App\Services\Identity\UidGenerator;
+use DateTimeImmutable;
+
+class AttendanceService
+{
+    public static function resolver(): AttendanceResolver
+    {
+        return new AttendanceResolver(
+            Setting::get('attendance.start_time', '08:00'),
+            (int) Setting::get('attendance.late_after_minutes', '10'),
+            (int) Setting::get('attendance.min_gap_seconds', '60'),
+            Setting::get('attendance.checkout_after', '12:00'),
+        );
+    }
+
+    /**
+     * বারকোড স্ক্যান: আইডি থেকে ব্যক্তি খুঁজে আজকের উপস্থিতি লেখে।
+     *
+     * @return array{ok: bool, level: string, message: string, name: ?string, uid: ?string, detail: ?string, time: ?string}
+     */
+    public function scan(string $input, ?int $by = null, ?DateTimeImmutable $now = null): array
+    {
+        $now ??= new DateTimeImmutable('now');
+        $parsed = UidGenerator::parse($input);
+        if (! $parsed) {
+            return $this->fail('error', 'Invalid ID: ' . UidGenerator::normalize($input));
+        }
+
+        if ($parsed['type'] === 'student') {
+            $p = Student::query()->where('uid', $parsed['uid'])->first();
+            $active = $p && $p->status === 'active';
+            $e = $p ? $p->currentEnrollment() : null;
+            $detail = $e ? $e->label() : null;
+        } else {
+            $p = Teacher::query()->where('uid', $parsed['uid'])->first();
+            $active = $p && $p->status === 'active';
+            $detail = $p->designation ?? 'Teacher';
+        }
+        if (! $p) {
+            return $this->fail('error', 'Unknown ID - this ID is not in the system: ' . $parsed['uid']);
+        }
+        $name = $parsed['type'] === 'student' ? $p->name : ($p->user->name ?? $p->employee_no);
+        if (! $active) {
+            return $this->fail('error', 'This person is no longer active (Left): ' . $name, $name, $p->uid, $detail);
+        }
+
+        if ($by !== null) {
+            $actor = User::with('roles', 'teacher')->find($by);
+            if ($actor) {
+                $deny = $this->authorizationError($actor, $parsed['type'], $p);
+                if ($deny !== null) {
+                    return $this->fail('error', $deny, $name, $p->uid, $detail);
+                }
+            }
+        }
+
+        $date = $now->format('Y-m-d');
+        $rec = Attendance::query()->where('person_type', $parsed['type'])->where('person_id', $p->id)->where('attendance_date', $date)->first();
+        $d = self::resolver()->decide(
+            $rec ? ['check_in_at' => $rec->check_in_at->format('Y-m-d H:i:s'), 'check_out_at' => $rec->check_out_at?->format('Y-m-d H:i:s')] : null,
+            $now
+        );
+        $time = $now->format('H:i');
+
+        switch ($d['action']) {
+            case 'check_in':
+                Attendance::create([
+                    'person_type' => $parsed['type'], 'person_id' => $p->id, 'attendance_date' => $date,
+                    'check_in_at' => $now->format('Y-m-d H:i:s'), 'status' => $d['status'], 'source' => 'scan', 'scanned_by' => $by,
+                ]);
+                $late = $d['status'] === 'late';
+
+                return $this->ok($late ? 'warning' : 'success', ($late ? 'Late ' : 'Present ') . $time, $name, $p->uid, $detail, $time);
+            case 'check_out':
+                $rec->update(['check_out_at' => $now->format('Y-m-d H:i:s')]);
+
+                return $this->ok('success', 'Check-out ' . $time, $name, $p->uid, $detail, $time);
+            case 'already_present':
+                return $this->ok('warning', 'Already present today', $name, $p->uid, $detail, $rec->check_in_at->format('H:i'));
+            default:
+                return $this->ok('warning', 'Duplicate scan ignored', $name, $p->uid, $detail, $time);
+        }
+    }
+
+    /**
+     * একটি সেকশনের একদিনের উপস্থিতি। যাদের স্ক্যান নেই তারা "absent"।
+     *
+     * @return list<array{enrollment: Enrollment, student: Student, status: string, check_in: ?string, check_out: ?string}>
+     */
+    public function sectionReport(int $sectionId, int $yearId, string $date): array
+    {
+        $enrollments = Enrollment::query()->with('student')
+            ->where('section_id', $sectionId)->where('academic_year_id', $yearId)
+            ->orderBy('roll_no')->get()
+            ->filter(fn ($e) => $e->student && $e->student->status === 'active');
+
+        $records = Attendance::query()->where('person_type', 'student')->where('attendance_date', $date)
+            ->whereIn('person_id', $enrollments->pluck('student_id'))->get()->keyBy('person_id');
+
+        $fallbackStatus = (new HolidayCalendar())->isHoliday($date) ? 'holiday' : 'absent';
+
+        $rows = [];
+        foreach ($enrollments as $e) {
+            $r = $records->get($e->student_id);
+            $rows[] = [
+                'enrollment' => $e, 'student' => $e->student, 'status' => $r ? $r->status : $fallbackStatus,
+                'check_in' => $r?->check_in_at?->format('H:i'), 'check_out' => $r?->check_out_at?->format('H:i'),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * ভিজ্যুয়াল অ্যাটেনডেন্স থেকে ম্যানুয়াল চেক-ইন বা চেক-আউট।
+     */
+    public function manualMark(string $personType, int $personId, string $date, ?int $by = null): string
+    {
+        $now = new DateTimeImmutable('now');
+        $stamp = $date === $now->format('Y-m-d')
+            ? $now->format('Y-m-d H:i:s')
+            : $date . ' ' . Setting::get('attendance.start_time', '08:00') . ':00';
+
+        $rec = Attendance::query()
+            ->where('person_type', $personType)
+            ->where('person_id', $personId)
+            ->where('attendance_date', $date)
+            ->first();
+
+        if (! $rec) {
+            Attendance::create([
+                'person_type' => $personType,
+                'person_id' => $personId,
+                'attendance_date' => $date,
+                'check_in_at' => $stamp,
+                'status' => 'present',
+                'source' => 'manual',
+                'scanned_by' => $by,
+            ]);
+
+            return 'Marked present.';
+        }
+
+        if (! $rec->check_out_at) {
+            $rec->update(['check_out_at' => $now->format('Y-m-d H:i:s')]);
+
+            return 'Checked out.';
+        }
+
+        return 'Already checked in and out for this date.';
+    }
+
+    /**
+     * সুপার অ্যাডমিন, প্রিন্সিপাল, হেডমাস্টার ও ডেডিকেটেড স্ক্যানার সবার অ্যাটেনডেন্স নিতে পারেন।
+     * সাধারণ টিচার: অন্য কোনো টিচারের অ্যাটেনডেন্স কখনোই নিতে পারবেন না; শিক্ষার্থীর ক্ষেত্রে
+     * শুধু নিজের ক্লাস-টিচার সেকশনের (অথবা প্রিন্সিপাল/হেডমাস্টার কর্তৃক অনুমতিপ্রাপ্ত হলে) নিতে পারবেন।
+     */
+    public function authorizationError(User $actor, string $targetType, Student|Teacher $target): ?string
+    {
+        if ($actor->hasAnyRole(['super_admin', 'principal', 'head_teacher', 'attendance_scanner'])) {
+            return null;
+        }
+
+        if ($targetType === 'teacher') {
+            return 'Teachers cannot take attendance for other teachers.';
+        }
+
+        $teacher = $actor->teacher;
+        if (! $teacher) {
+            return 'You are not assigned as a Class Teacher and do not have permission to take attendance.';
+        }
+
+        if ($teacher->can_take_all_attendance) {
+            return null;
+        }
+
+        $enrollment = $target->currentEnrollment();
+        if ($enrollment && (int) $enrollment->section->class_teacher_id === (int) $teacher->id) {
+            return null;
+        }
+
+        return 'You can only take attendance for students in your assigned Class Teacher section (ask Principal or Headmaster for permission).';
+    }
+
+    private function ok(string $level, string $message, ?string $name, ?string $uid, ?string $detail, ?string $time): array
+    {
+        return ['ok' => true, 'level' => $level, 'message' => $message, 'name' => $name, 'uid' => $uid, 'detail' => $detail, 'time' => $time];
+    }
+
+    private function fail(string $level, string $message, ?string $name = null, ?string $uid = null, ?string $detail = null): array
+    {
+        return ['ok' => false, 'level' => $level, 'message' => $message, 'name' => $name, 'uid' => $uid, 'detail' => $detail, 'time' => null];
+    }
+}
