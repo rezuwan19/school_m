@@ -4,22 +4,35 @@
 <a class="back-link" href="{{ route('teachers.index') }}">&larr; Teachers</a>
 
 @php($isHead = $teacher->user?->hasRole('head_teacher'))
+@php($photoDoc = $documentsByType->get('teacher_photo'))
 
 <div class="card">
   <div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.75rem">
-    <div>
-      <div class="uid">{{ $teacher->uid }}</div>
-      <h1 style="margin:.45rem 0 .25rem">{{ $teacher->user->name ?? '-' }}</h1>
-      <div style="display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.4rem">
-        <span class="tag {{ $teacher->status === 'active' ? 'ok' : 'bad' }}">{{ $teacher->status }}</span>
-        @if ($isHead)<span class="tag ok">Head Teacher (Headmaster)</span>@endif
-        <span class="tag">{{ $teacher->designation ?? 'Teacher' }}</span>
+    <div style="display:flex;align-items:center;gap:.9rem">
+      @if ($photoDoc)
+        <img src="{{ route('teachers.documents.show', [$teacher->uid, $photoDoc->id]) }}" alt="{{ $teacher->user->name ?? '' }}" style="width:68px;height:68px;border-radius:14px;object-fit:cover;border:1px solid var(--border)">
+      @else
+        <div class="user-avatar" style="width:64px;height:64px;border-radius:14px;font-size:1.45rem">{{ mb_strtoupper(mb_substr($teacher->user->name ?? 'T', 0, 1)) }}</div>
+      @endif
+      <div>
+        <div class="uid">{{ $teacher->uid }}</div>
+        <h1 style="margin:.35rem 0 .25rem">{{ $teacher->user->name ?? '-' }} @if ($teacher->name_bn)<small class="mute" style="font-weight:500">({{ $teacher->name_bn }})</small>@endif</h1>
+        <div style="display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.35rem">
+          <span class="tag {{ $teacher->status === 'active' ? 'ok' : 'bad' }}">{{ $teacher->status }}</span>
+          @if ($isHead)<span class="tag ok">Head Teacher (Headmaster)</span>@endif
+          <span class="tag">{{ $teacher->designation ?? 'Teacher' }}</span>
+          @if ($teacher->blood_group)<span class="tag num">{{ $teacher->blood_group }}</span>@endif
+          @if ($teacher->religion)<span class="tag">{{ $teacher->religion }}</span>@endif
+        </div>
       </div>
     </div>
-    <a class="btn sec sm" href="{{ route('teachers.idcard', $teacher->uid) }}" target="_blank">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2"/><path d="M14 10h4M14 14h4"/></svg>
-      ID card (with barcode)
-    </a>
+    <div class="page-actions">
+      <a class="btn sec sm" href="{{ route('teachers.edit', $teacher->uid) }}">Edit info &amp; documents</a>
+      <a class="btn sec sm" href="{{ route('teachers.idcard', $teacher->uid) }}" target="_blank">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2"/><path d="M14 10h4M14 14h4"/></svg>
+        ID card (with barcode)
+      </a>
+    </div>
   </div>
   <p class="mute num" style="margin-top:.8rem">Employee no.: {{ $teacher->employee_no }} &middot; Email: {{ $teacher->user->email ?? '-' }} &middot; Phone: {{ $teacher->phone ?? '-' }} &middot; Joined: {{ $teacher->joined_on?->toDateString() ?? '-' }}</p>
 
@@ -48,6 +61,109 @@
       </div>
       <div class="fit"><button class="sec sm">Save attendance permission</button></div>
     </form>
+  @endif
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Personal, Identity, Address &amp; Emergency Details</h2>
+    <a class="btn sec sm" href="{{ route('teachers.edit', $teacher->uid) }}">Update details</a>
+  </div>
+  <div class="table-wrap">
+    <table class="kv-table">
+      <tr>
+        <th>NID Card No.</th>
+        <td class="num">{{ $canSensitive ? ($teacher->nid_no ?? '-') : 'Restricted' }}</td>
+        <th>Birth Certificate No.</th>
+        <td class="num">{{ $canSensitive ? ($teacher->birth_certificate_no ?? '-') : 'Restricted' }}</td>
+      </tr>
+      <tr>
+        <th>Date of Birth</th>
+        <td class="num">{{ $teacher->date_of_birth?->toDateString() ?? '-' }}</td>
+        <th>Gender &amp; Marital</th>
+        <td>{{ $teacher->gender ? ucfirst($teacher->gender) : '-' }} / {{ $teacher->marital_status ? ucfirst($teacher->marital_status) : '-' }}</td>
+      </tr>
+      <tr>
+        <th>Father's Name</th>
+        <td>{{ $teacher->father_name ?? '-' }}</td>
+        <th>Mother's Name</th>
+        <td>{{ $teacher->mother_name ?? '-' }}</td>
+      </tr>
+      <tr>
+        <th>Qualification</th>
+        <td>{{ $teacher->qualification ?? '-' }}</td>
+        <th>Religion &amp; Blood</th>
+        <td>{{ $teacher->religion ?? '-' }} / <span class="num">{{ $teacher->blood_group ?? '-' }}</span></td>
+      </tr>
+      <tr>
+        <th>Present Address</th>
+        <td colspan="3">{{ $teacher->formatAddress($teacher->present_address) ?: '-' }}</td>
+      </tr>
+      <tr>
+        <th>Permanent Address</th>
+        <td colspan="3">
+          {{ $teacher->permanent_same_as_present ? ($teacher->formatAddress($teacher->present_address) ?: '-') : ($teacher->formatAddress($teacher->permanent_address) ?: '-') }}
+          @if ($teacher->permanent_same_as_present)<span class="tag">Same as present</span>@endif
+        </td>
+      </tr>
+      <tr>
+        <th>Emergency Contact</th>
+        <td colspan="3">
+          <strong>{{ $teacher->emergency_contact_name ?? '-' }}</strong>
+          @if ($teacher->emergency_contact_relation)<span class="mute">({{ $teacher->emergency_contact_relation }})</span>@endif
+          @if ($teacher->emergency_contact_mobile) &middot; <span class="num">{{ $teacher->emergency_contact_mobile }}</span>@endif
+          @if ($teacher->emergency_contact_alt_mobile) &middot; Alt: <span class="num">{{ $teacher->emergency_contact_alt_mobile }}</span>@endif
+        </td>
+      </tr>
+    </table>
+  </div>
+
+  @if ($canSensitive)
+  <div class="divider"></div>
+  <h3>Private Documents (Photo, NID, Birth Certificate &amp; Academic)</h3>
+  <div class="grid grid-2" style="margin-top:.6rem">
+    @foreach ($docTypes as $docKey => $docMeta)
+      @php($doc = $documentsByType->get($docKey))
+      <div class="inset-panel" style="display:flex;flex-direction:column;justify-content:space-between;gap:.55rem">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem">
+            <strong>{{ $docMeta['label'] }}</strong>
+            <span class="tag {{ $doc ? 'ok' : '' }}">{{ $doc ? 'Uploaded' : 'Missing' }}</span>
+          </div>
+          @if ($doc)
+            <div style="display:flex;align-items:center;gap:.65rem;margin-top:.5rem">
+              @if ($doc->isImage())
+                <a href="{{ route('teachers.documents.show', [$teacher->uid, $doc->id]) }}" target="_blank">
+                  <img src="{{ route('teachers.documents.show', [$teacher->uid, $doc->id]) }}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">
+                </a>
+              @endif
+              <div style="font-size:.82rem;min-width:0">
+                <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ $doc->original_name }}</div>
+                <div style="display:flex;gap:.5rem;margin-top:.2rem">
+                  <a href="{{ route('teachers.documents.show', [$teacher->uid, $doc->id]) }}" target="_blank">Preview</a>
+                  <a href="{{ route('teachers.documents.show', [$teacher->uid, $doc->id, 'download' => 1]) }}">Download</a>
+                </div>
+              </div>
+            </div>
+          @endif
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem;border-top:1px solid var(--border);padding-top:.45rem">
+          <form method="post" action="{{ route('teachers.documents.store', $teacher->uid) }}" enctype="multipart/form-data" style="display:flex;align-items:center;gap:.35rem;flex:1">
+            @csrf
+            <input type="hidden" name="doc_type" value="{{ $docKey }}">
+            <input type="file" name="file" accept="{{ $docMeta['accept'] }}" required style="font-size:.78rem;width:100%">
+            <button type="submit" class="sec sm">{{ $doc ? 'Replace' : 'Upload' }}</button>
+          </form>
+          @if ($doc)
+            <form method="post" action="{{ route('teachers.documents.destroy', [$teacher->uid, $doc->id]) }}" data-confirm="Remove {{ $docMeta['label'] }}?">
+              @csrf @method('DELETE')
+              <button type="submit" class="bad sm">Remove</button>
+            </form>
+          @endif
+        </div>
+      </div>
+    @endforeach
+  </div>
   @endif
 </div>
 

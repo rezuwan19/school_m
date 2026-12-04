@@ -3,12 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\AcademicYear;
+use App\Models\AuditLog;
 use App\Models\Section;
+use App\Models\Student;
 use App\Models\Subject;
 use App\Models\Teacher;
 use App\Services\Domain\PersonRegistry;
+use App\Services\Teachers\TeacherDocumentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class TeacherController extends Controller
 {
@@ -58,36 +62,83 @@ class TeacherController extends Controller
     public function create(Request $r)
     {
         return view('teachers.create', [
+            'teacher' => null,
             'canAppointHead' => $r->user()->hasAnyRole(['super_admin', 'principal']),
+            'docTypes' => TeacherDocumentService::DOC_TYPES,
+            'existingDocs' => collect(),
         ]);
     }
 
-    public function store(Request $r, PersonRegistry $reg)
+    public function store(Request $r, PersonRegistry $reg, TeacherDocumentService $docSvc)
     {
         $canAppointHead = $r->user()->hasAnyRole(['super_admin', 'principal']);
-        $v = $r->validate([
-            'name' => 'required|string|max:150', 'email' => 'required|email|unique:users,email', 'password' => 'required|string|min:8',
-            'employee_no' => 'required|string|max:30|unique:teachers,employee_no', 'designation' => 'nullable|string|max:100',
-            'phone' => 'nullable|string|max:20', 'joined_on' => 'nullable|date',
-            'role' => 'nullable|in:teacher,head_teacher',
-        ]);
+        $v = $r->validate($this->teacherRules(null, true));
 
         $role = ($canAppointHead && ($v['role'] ?? 'teacher') === 'head_teacher') ? 'head_teacher' : 'teacher';
         $designation = $v['designation'] ?? ($role === 'head_teacher' ? 'Head Teacher (Headmaster)' : null);
 
+        $teacherData = $this->extractTeacherAttributes($r, $v);
+        $teacherData['designation'] = $designation;
+
         [$user, $t] = $reg->hireTeacher(
             ['name' => $v['name'], 'email' => $v['email'], 'password' => $v['password'], 'phone' => $v['phone'] ?? null],
-            ['employee_no' => $v['employee_no'], 'designation' => $designation, 'phone' => $v['phone'] ?? null, 'joined_on' => $v['joined_on'] ?? null],
+            $teacherData,
             $r->user()->id
         );
         $user->assignRole($role);
+
+        $this->syncUploadedDocuments($r, $t, $docSvc);
+        AuditLog::record('teacher.created', $t, null, ['uid' => $t->uid, 'role' => $role], $r->user()->id);
 
         $label = $role === 'head_teacher' ? 'Head Teacher' : 'Teacher';
 
         return redirect()->route('teachers.show', $t->uid)->with('status', "{$label} added. Permanent ID: {$t->uid}");
     }
 
-    public function show(Request $r, Teacher $teacher)
+    public function edit(Request $r, Teacher $teacher)
+    {
+        return view('teachers.edit', [
+            'teacher' => $teacher->load('user'),
+            'canAppointHead' => $r->user()->hasAnyRole(['super_admin', 'principal']),
+            'docTypes' => TeacherDocumentService::DOC_TYPES,
+            'existingDocs' => $teacher->documents()->get()->keyBy('doc_type'),
+        ]);
+    }
+
+    public function update(Request $r, Teacher $teacher, TeacherDocumentService $docSvc)
+    {
+        $v = $r->validate($this->teacherRules($teacher, false));
+        $attrs = $this->extractTeacherAttributes($r, $v);
+
+        DB::transaction(function () use ($r, $teacher, $v, $attrs, $docSvc) {
+            if ($teacher->user) {
+                $teacher->user->update([
+                    'name' => $v['name'],
+                    'email' => $v['email'],
+                    'phone' => $v['phone'] ?? null,
+                ]);
+            }
+
+            $teacher->update($attrs);
+
+            if (! empty($v['remove_documents']) && is_array($v['remove_documents'])) {
+                foreach ($v['remove_documents'] as $docType) {
+                    $doc = $teacher->documents()->where('doc_type', $docType)->first();
+                    if ($doc) {
+                        $docSvc->removeDocument($doc, $r->user()->id);
+                    }
+                }
+            }
+
+            $this->syncUploadedDocuments($r, $teacher, $docSvc);
+
+            AuditLog::record('teacher.updated', $teacher, null, ['uid' => $teacher->uid], $r->user()->id);
+        });
+
+        return redirect()->route('teachers.show', $teacher->uid)->with('status', 'Teacher information updated.');
+    }
+
+    public function show(Request $r, Teacher $teacher, TeacherDocumentService $docSvc)
     {
         $year = AcademicYear::current();
         $assignments = DB::table('class_subject_teacher')->where('teacher_id', $teacher->id)
@@ -118,13 +169,21 @@ class TeacherController extends Controller
                 ->all()
             : [];
 
+        $canSensitive = $docSvc->canViewSensitive($r->user());
+
         return view('teachers.show', [
-            'teacher' => $teacher->load('user.roles'), 'events' => $teacher->events()->get(), 'assignments' => $assignments,
+            'teacher' => $teacher->load(['user.roles', 'documents']),
+            'events' => $teacher->events()->get(),
+            'assignments' => $assignments,
             'assignedPairs' => $assignedPairs,
-            'headed' => $teacher->sectionsHeaded()->with('schoolClass')->get(), 'year' => $year,
+            'headed' => $teacher->sectionsHeaded()->with('schoolClass')->get(),
+            'year' => $year,
             'sections' => Section::with('schoolClass')->get()->sortBy(fn ($s) => [$s->schoolClass->numeric_level, $s->name])->values(),
             'subjects' => Subject::orderBy('pair_key')->orderBy('code')->orderBy('name')->get(),
             'canAppointHead' => $r->user()->hasAnyRole(['super_admin', 'principal']),
+            'canSensitive' => $canSensitive,
+            'docTypes' => TeacherDocumentService::DOC_TYPES,
+            'documentsByType' => $teacher->documents->keyBy('doc_type'),
         ]);
     }
 
@@ -286,5 +345,136 @@ class TeacherController extends Controller
         $reg->readmit($teacher, $r->user()->id);
 
         return back()->with('status', 'Teacher re-activated.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function teacherRules(?Teacher $existing, bool $isCreate): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:150'],
+            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($existing?->user_id)],
+            'password' => [$isCreate ? 'required' : 'nullable', 'string', 'min:8'],
+            'employee_no' => ['required', 'string', 'max:30', Rule::unique('teachers', 'employee_no')->ignore($existing?->id)],
+            'designation' => ['nullable', 'string', 'max:100'],
+            'phone' => ['nullable', 'string', 'max:20'],
+            'joined_on' => ['nullable', 'date'],
+            'role' => ['nullable', 'in:teacher,head_teacher'],
+
+            'name_bn' => ['nullable', 'string', 'max:150'],
+            'nid_no' => ['nullable', 'string', 'max:40'],
+            'birth_certificate_no' => ['nullable', 'string', 'max:60'],
+            'date_of_birth' => ['nullable', 'date'],
+            'gender' => ['nullable', Rule::in(['male', 'female'])],
+            'religion' => ['nullable', Rule::in(Student::RELIGIONS)],
+            'blood_group' => ['nullable', Rule::in(Student::BLOOD_GROUPS)],
+            'father_name' => ['nullable', 'string', 'max:150'],
+            'mother_name' => ['nullable', 'string', 'max:150'],
+            'marital_status' => ['nullable', Rule::in(['single', 'married', 'divorced', 'widowed'])],
+            'qualification' => ['nullable', 'string', 'max:150'],
+
+            'present_address' => ['nullable', 'array'],
+            'present_address.division' => ['nullable', 'string', 'max:80'],
+            'present_address.district' => ['nullable', 'string', 'max:80'],
+            'present_address.upazila' => ['nullable', 'string', 'max:80'],
+            'present_address.post_office' => ['nullable', 'string', 'max:80'],
+            'present_address.village' => ['nullable', 'string', 'max:120'],
+            'present_address.postal_code' => ['nullable', 'string', 'max:20'],
+            'present_address.full_address' => ['nullable', 'string', 'max:255'],
+            'permanent_same_as_present' => ['nullable', 'boolean'],
+            'permanent_address' => ['nullable', 'array'],
+            'permanent_address.division' => ['nullable', 'string', 'max:80'],
+            'permanent_address.district' => ['nullable', 'string', 'max:80'],
+            'permanent_address.upazila' => ['nullable', 'string', 'max:80'],
+            'permanent_address.post_office' => ['nullable', 'string', 'max:80'],
+            'permanent_address.village' => ['nullable', 'string', 'max:120'],
+            'permanent_address.postal_code' => ['nullable', 'string', 'max:20'],
+            'permanent_address.full_address' => ['nullable', 'string', 'max:255'],
+
+            'emergency_contact_name' => ['nullable', 'string', 'max:150'],
+            'emergency_contact_relation' => ['nullable', 'string', 'max:60'],
+            'emergency_contact_mobile' => ['nullable', 'string', 'max:25'],
+            'emergency_contact_alt_mobile' => ['nullable', 'string', 'max:25'],
+
+            'documents' => ['nullable', 'array'],
+            'documents.teacher_photo' => ['nullable', 'file', 'mimes:jpg,jpeg,png', 'max:5120'],
+            'documents.nid_front' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'documents.nid_back' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'documents.birth_certificate' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'documents.academic_certificate' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'remove_documents' => ['nullable', 'array'],
+            'remove_documents.*' => ['string', 'max:40'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $v
+     * @return array<string, mixed>
+     */
+    private function extractTeacherAttributes(Request $r, array $v): array
+    {
+        $fields = [
+            'employee_no', 'designation', 'phone', 'joined_on', 'name_bn',
+            'nid_no', 'birth_certificate_no', 'date_of_birth', 'gender',
+            'religion', 'blood_group', 'father_name', 'mother_name',
+            'marital_status', 'qualification', 'emergency_contact_name',
+            'emergency_contact_relation', 'emergency_contact_mobile', 'emergency_contact_alt_mobile',
+        ];
+
+        $out = [];
+        foreach ($fields as $f) {
+            if (array_key_exists($f, $v)) {
+                $out[$f] = ($v[$f] === '') ? null : $v[$f];
+            }
+        }
+
+        if (is_array($v['present_address'] ?? null)) {
+            $out['present_address'] = $this->cleanAddressArray($v['present_address']);
+        }
+        $same = $r->boolean('permanent_same_as_present');
+        if ($r->exists('permanent_same_as_present') || is_array($v['permanent_address'] ?? null)) {
+            $out['permanent_same_as_present'] = $same;
+            if ($same) {
+                $out['permanent_address'] = $out['present_address'] ?? null;
+            } elseif (is_array($v['permanent_address'] ?? null)) {
+                $out['permanent_address'] = $this->cleanAddressArray($v['permanent_address']);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $raw
+     * @return ?array<string, ?string>
+     */
+    private function cleanAddressArray(array $raw): ?array
+    {
+        $keys = ['division', 'district', 'upazila', 'post_office', 'village', 'postal_code', 'full_address'];
+        $clean = [];
+        $hasAny = false;
+        foreach ($keys as $k) {
+            $val = isset($raw[$k]) ? trim((string) $raw[$k]) : '';
+            $clean[$k] = $val !== '' ? $val : null;
+            if ($val !== '') {
+                $hasAny = true;
+            }
+        }
+
+        return $hasAny ? $clean : null;
+    }
+
+    private function syncUploadedDocuments(Request $r, Teacher $teacher, TeacherDocumentService $docSvc): void
+    {
+        $files = $r->file('documents', []);
+        if (! is_array($files)) {
+            return;
+        }
+        foreach (TeacherDocumentService::DOC_TYPES as $docType => $meta) {
+            if (! empty($files[$docType])) {
+                $docSvc->storeUpload($teacher, $docType, $files[$docType], $r->user()->id);
+            }
+        }
     }
 }

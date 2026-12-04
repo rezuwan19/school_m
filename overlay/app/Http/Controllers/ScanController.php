@@ -45,7 +45,7 @@ class ScanController extends Controller
             return view('scan.show', $result);
         }
 
-        $t = Teacher::query()->with('user')->where('uid', $p['uid'])->first();
+        $t = Teacher::query()->with(['user', 'documents'])->where('uid', $p['uid'])->first();
         if (! $t) {
             return redirect()->route('scan')->withErrors(['uid' => 'This ID is not in the system.']);
         }

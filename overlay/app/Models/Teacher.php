@@ -13,7 +13,18 @@ class Teacher extends Model
     public const UID_PREFIX = 'T';
 
     protected $guarded = [];
-    protected $casts = ['joined_on' => 'date:Y-m-d', 'left_on' => 'date:Y-m-d', 'is_active' => 'boolean', 'can_take_all_attendance' => 'boolean'];
+
+    protected $casts = [
+        'joined_on' => 'date:Y-m-d',
+        'left_on' => 'date:Y-m-d',
+        'date_of_birth' => 'date:Y-m-d',
+        'nid_no' => 'encrypted',
+        'present_address' => 'array',
+        'permanent_address' => 'array',
+        'permanent_same_as_present' => 'boolean',
+        'is_active' => 'boolean',
+        'can_take_all_attendance' => 'boolean',
+    ];
 
     public function user()
     {
@@ -23,6 +34,38 @@ class Teacher extends Model
     public function sectionsHeaded()
     {
         return $this->hasMany(Section::class, 'class_teacher_id');
+    }
+
+    public function documents()
+    {
+        return $this->hasMany(TeacherDocument::class);
+    }
+
+    public function photoDocument(): ?TeacherDocument
+    {
+        if ($this->relationLoaded('documents')) {
+            return $this->documents->firstWhere('doc_type', 'teacher_photo');
+        }
+
+        return $this->documents()->where('doc_type', 'teacher_photo')->first();
+    }
+
+    public function formatAddress(?array $addr): string
+    {
+        if (! $addr) {
+            return '';
+        }
+
+        $parts = array_filter([
+            $addr['full_address'] ?? null,
+            $addr['village'] ?? null,
+            ! empty($addr['post_office']) ? 'PO: ' . $addr['post_office'] . (! empty($addr['postal_code']) ? ' (' . $addr['postal_code'] . ')' : '') : ($addr['postal_code'] ?? null),
+            $addr['upazila'] ?? null,
+            $addr['district'] ?? null,
+            $addr['division'] ?? null,
+        ]);
+
+        return implode(', ', $parts);
     }
 
     public function events()

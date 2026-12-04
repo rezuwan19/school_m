@@ -11,6 +11,7 @@ use App\Http\Controllers\StudentController;
 use App\Http\Controllers\StudentDocumentController;
 use App\Http\Controllers\StudentFieldConfigController;
 use App\Http\Controllers\TeacherController;
+use App\Http\Controllers\TeacherDocumentController;
 use App\Http\Controllers\UpdateController;
 use Illuminate\Support\Facades\Route;
 
@@ -37,12 +38,17 @@ Route::get('/students/{student:uid}/idcard', [IdCardController::class, 'student'
 Route::get('/idcards', [IdCardController::class, 'section'])->name('idcards.section')->middleware('can:students.view');
 
 // টিচার
+Route::get('/teachers/{teacher:uid}/documents/{document}', [TeacherDocumentController::class, 'show'])->name('teachers.documents.show');
 Route::middleware('can:teachers.manage')->group(function () {
     Route::get('/teachers', [TeacherController::class, 'index'])->name('teachers.index');
     Route::get('/teachers/create', [TeacherController::class, 'create'])->name('teachers.create');
     Route::post('/teachers', [TeacherController::class, 'store'])->name('teachers.store');
     Route::post('/teachers/subjects', [TeacherController::class, 'storeSubject'])->name('teachers.subjects.store');
     Route::get('/teachers/{teacher:uid}', [TeacherController::class, 'show'])->name('teachers.show');
+    Route::get('/teachers/{teacher:uid}/edit', [TeacherController::class, 'edit'])->name('teachers.edit');
+    Route::put('/teachers/{teacher:uid}', [TeacherController::class, 'update'])->name('teachers.update');
+    Route::post('/teachers/{teacher:uid}/documents', [TeacherDocumentController::class, 'store'])->name('teachers.documents.store');
+    Route::delete('/teachers/{teacher:uid}/documents/{document}', [TeacherDocumentController::class, 'destroy'])->name('teachers.documents.destroy');
     Route::post('/teachers/{teacher:uid}/role', [TeacherController::class, 'setRole'])->name('teachers.role');
     Route::post('/teachers/{teacher:uid}/attendance-scope', [TeacherController::class, 'setAttendanceScope'])->name('teachers.attendance_scope');
     Route::post('/teachers/{teacher:uid}/head', [TeacherController::class, 'headSection'])->name('teachers.head');

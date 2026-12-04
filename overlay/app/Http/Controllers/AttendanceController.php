@@ -40,13 +40,14 @@ class AttendanceController extends Controller
                 ];
             }
 
-            $p = Teacher::with('user')->find($a->person_id);
+            $p = Teacher::with(['user', 'documents'])->find($a->person_id);
+            $photoDoc = $p?->photoDocument();
 
             return [
                 'name' => $p->user->name ?? '?',
                 'uid' => $p->uid ?? '',
                 'detail' => $p->designation ?? 'Teacher',
-                'photo_url' => null,
+                'photo_url' => $photoDoc ? route('teachers.documents.show', [$p->uid, $photoDoc->id]) : null,
                 'status' => $a->status,
                 'in' => $a->check_in_at->format('H:i'),
                 'out' => $a->check_out_at?->format('H:i'),

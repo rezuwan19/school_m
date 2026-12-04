@@ -45,11 +45,21 @@
       @forelse ($teachers as $t)
         @php($isHead = $t->user?->hasRole('head_teacher'))
         @php($subs = $subjectMap->get($t->id, collect()))
+        @php($photoDoc = $t->photoDocument())
         <tr>
           <td><a class="uid" href="{{ route('teachers.show', $t->uid) }}">{{ $t->uid }}</a></td>
           <td>
-            <strong>{{ $t->user->name ?? '-' }}</strong>
-            @if ($t->designation)<div class="mute">{{ $t->designation }}</div>@endif
+            <div style="display:flex;align-items:center;gap:.55rem">
+              @if ($photoDoc)
+                <img src="{{ route('teachers.documents.show', [$t->uid, $photoDoc->id]) }}" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover;border:1px solid var(--border)">
+              @else
+                <span class="user-avatar" style="width:32px;height:32px;font-size:.78rem">{{ mb_strtoupper(mb_substr($t->user->name ?? 'T', 0, 1)) }}</span>
+              @endif
+              <div>
+                <strong>{{ $t->user->name ?? '-' }}</strong>
+                @if ($t->designation)<div class="mute">{{ $t->designation }}</div>@endif
+              </div>
+            </div>
           </td>
           <td>
             <div style="display:flex;flex-wrap:wrap;gap:.35rem">

@@ -44,10 +44,11 @@ class AttendanceService
             $photoDoc = $p?->photoDocument();
             $photoUrl = $photoDoc ? route('students.documents.show', [$p->uid, $photoDoc->id]) : null;
         } else {
-            $p = Teacher::query()->where('uid', $parsed['uid'])->first();
+            $p = Teacher::query()->with(['user', 'documents'])->where('uid', $parsed['uid'])->first();
             $active = $p && $p->status === 'active';
             $detail = $p?->designation ?? 'Teacher';
-            $photoUrl = null;
+            $photoDoc = $p?->photoDocument();
+            $photoUrl = $photoDoc ? route('teachers.documents.show', [$p->uid, $photoDoc->id]) : null;
         }
         if (! $p) {
             return $this->fail('error', 'Unknown ID - this ID is not in the system: ' . $parsed['uid']);

@@ -18,9 +18,16 @@ class IdCardController extends Controller
 
     public function teacher(Teacher $teacher)
     {
-        $teacher->load('user');
+        $teacher->load(['user', 'documents']);
+        $photoDoc = $teacher->photoDocument();
 
-        return $this->sheet(collect([['uid' => $teacher->uid, 'name' => $teacher->user->name ?? '', 'line1' => $teacher->designation ?? 'Teacher', 'line2' => 'Employee No: ' . $teacher->employee_no, 'photo' => null]]));
+        return $this->sheet(collect([[
+            'uid' => $teacher->uid,
+            'name' => $teacher->user->name ?? '',
+            'line1' => $teacher->designation ?? 'Teacher',
+            'line2' => 'Employee No: ' . $teacher->employee_no . ($teacher->blood_group ? ' | Blood: ' . $teacher->blood_group : ''),
+            'photo' => $photoDoc ? route('teachers.documents.show', [$teacher->uid, $photoDoc->id]) : null,
+        ]]));
     }
 
     /** একটি সেকশনের সব শিক্ষার্থীর কার্ড একসাথে প্রিন্ট */
