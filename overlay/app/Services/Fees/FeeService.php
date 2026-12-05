@@ -207,6 +207,10 @@ class FeeService
                 ->orderBy('id')->get();
 
             foreach ($enrollments as $e) {
+                if ($type === FeeType::SESSION && $e->student?->isOldStudent()) {
+                    $res['skipped']++;
+                    continue;
+                }
                 $amount = $amounts[$e->section->school_class_id][$type] ?? 0.0;
                 if ($amount <= 0) {
                     $res['no_fee']++;
@@ -329,6 +333,10 @@ class FeeService
     public function chargeOnAdmission(Enrollment $e, ?int $by = null): array
     {
         $e->loadMissing(['section', 'academicYear', 'student']);
+        if ($e->student?->isOldStudent()) {
+            return [];
+        }
+
         $classId = $e->section->school_class_id;
         $days = max(0, (int) Setting::get('fees.admission_due_days', '7'));
         $base = ($e->student->admitted_on ?? null)?->toDateString() ?? today()->toDateString();

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AcademicYear;
 use App\Models\AuditLog;
+use App\Models\OpeningDueRequest;
 use App\Models\PersonEvent;
 use App\Models\SchoolClass;
 use App\Models\Section;
@@ -260,7 +261,13 @@ class StudentController extends Controller
         }
 
         $msg = "Student added. Permanent ID: {$s->uid}";
-        if ($r->boolean('charge_fees') && $s->status === 'active' && $r->user()->can('fees.invoice')) {
+        $openingDue = $this->submitOpeningDueIfAny($r, $s, $v);
+        if ($openingDue) {
+            $msg .= '. Opening due submitted to Accountant for verification.';
+        }
+        if ($s->isOldStudent()) {
+            $msg .= ' (Old student: session/admission fee not charged).';
+        } elseif ($r->boolean('charge_fees') && $s->status === 'active' && $r->user()->can('fees.invoice')) {
             try {
                 $made = $fees->chargeOnAdmission($s->currentEnrollment(), $r->user()->id);
                 $msg .= $made ? '. Invoices created: ' . collect($made)->map(fn ($i) => $i->title . ' ৳' . number_format($i->amount, 2))->implode(', ') : '. No admission/session fee is set for this class (see Fees → Fee structure).';
@@ -406,7 +413,14 @@ class StudentController extends Controller
             ? 'Draft updated.'
             : ($wasDraft ? "Registration submitted for {$student->uid}." : 'Student information updated.');
 
-        if ($wasDraft && ! $isDraft && $r->boolean('charge_fees') && $student->status === 'active' && $r->user()->can('fees.invoice') && $student->currentEnrollment()) {
+        if (! $isDraft) {
+            $openingDue = $this->submitOpeningDueIfAny($r, $student, $v);
+            if ($openingDue) {
+                $msg .= ' Opening due submitted to Accountant for verification.';
+            }
+        }
+
+        if ($wasDraft && ! $isDraft && ! $student->isOldStudent() && $r->boolean('charge_fees') && $student->status === 'active' && $r->user()->can('fees.invoice') && $student->currentEnrollment()) {
             try {
                 $fees->chargeOnAdmission($student->currentEnrollment(), $r->user()->id);
             } catch (DomainException) {
@@ -651,7 +665,45 @@ class StudentController extends Controller
             }
         }
 
+        if ($r->exists('student_type') || array_key_exists('student_type', $v)) {
+            $sType = ($v['student_type'] ?? 'new') === 'old' ? 'old' : 'new';
+            $out['student_type'] = $sType;
+            if ($sType === 'old') {
+                $sFee = $v['session_fee_status'] ?? 'paid_before_live';
+                $out['session_fee_status'] = in_array($sFee, ['paid_before_live', 'exempt'], true) ? $sFee : 'paid_before_live';
+            } else {
+                $out['session_fee_status'] = 'applicable';
+            }
+        }
+
         return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $v
+     */
+    private function submitOpeningDueIfAny(Request $r, Student $student, array $v): ?OpeningDueRequest
+    {
+        if (! $student->isOldStudent()) {
+            return null;
+        }
+        $months = (int) ($v['opening_due_months'] ?? 0);
+        $amount = round((float) ($v['opening_due_amount'] ?? 0), 2);
+        if ($months <= 0 && $amount <= 0) {
+            return null;
+        }
+
+        $cur = $student->currentEnrollment();
+
+        return OpeningDueRequest::create([
+            'student_id' => $student->id,
+            'enrollment_id' => $cur?->id,
+            'submitted_by' => $r->user()?->id,
+            'due_months' => $months,
+            'estimated_amount' => $amount,
+            'accountant_note' => $v['opening_due_note'] ?? null,
+            'status' => 'pending_accountant',
+        ]);
     }
 
     /**

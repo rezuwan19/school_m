@@ -398,11 +398,10 @@ class TeacherController extends Controller
             'emergency_contact_alt_mobile' => ['nullable', 'string', 'max:25'],
 
             'documents' => ['nullable', 'array'],
-            'documents.teacher_photo' => ['nullable', 'file', 'mimes:jpg,jpeg,png', 'max:5120'],
-            'documents.nid_front' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-            'documents.nid_back' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-            'documents.birth_certificate' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-            'documents.academic_certificate' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'documents.teacher_photo' => TeacherDocumentService::validationRulesFor('teacher_photo'),
+            'documents.nid' => TeacherDocumentService::validationRulesFor('nid'),
+            'documents.birth_certificate' => TeacherDocumentService::validationRulesFor('birth_certificate'),
+            'documents.academic_certificate' => TeacherDocumentService::validationRulesFor('academic_certificate'),
             'remove_documents' => ['nullable', 'array'],
             'remove_documents.*' => ['string', 'max:40'],
         ];

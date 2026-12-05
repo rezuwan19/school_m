@@ -243,7 +243,7 @@
         <div class="inset-panel">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem;margin-bottom:.45rem">
             <label for="tdoc_{{ $docKey }}" style="margin:0;font-weight:600;color:var(--text)">{{ $docMeta['label'] }}</label>
-            <span class="mute" style="font-size:.75rem">{{ strtoupper(str_replace(',', ', ', $docMeta['mimes'])) }}</span>
+            <span class="mute" style="font-size:.75rem">{{ strtoupper(str_replace(',', ', ', $docMeta['mimes'])) }} · Max {{ \App\Services\Teachers\TeacherDocumentService::MAX_FILE_SIZE_MB }} MB</span>
           </div>
 
           @if ($existingDoc)
@@ -256,7 +256,19 @@
             </div>
           @endif
 
-          <input type="file" id="tdoc_{{ $docKey }}" name="documents[{{ $docKey }}]" accept="{{ $docMeta['accept'] }}" data-tdoc-input="{{ $docKey }}" style="width:100%">
+          <div data-upload-wrap>
+            <input
+              type="file"
+              id="tdoc_{{ $docKey }}"
+              name="documents[{{ $docKey }}]"
+              accept="{{ $docMeta['accept'] }}"
+              data-tdoc-input="{{ $docKey }}"
+              data-allowed-exts="{{ $docMeta['mimes'] }}"
+              data-max-bytes="{{ \App\Services\Teachers\TeacherDocumentService::MAX_FILE_SIZE_BYTES }}"
+              style="width:100%"
+            >
+            <div data-file-error style="color:var(--danger,#c62828);font-size:.78rem;margin-top:.35rem;display:none"></div>
+          </div>
           <div data-tdoc-preview="{{ $docKey }}" style="display:none;margin-top:.55rem;align-items:center;justify-content:space-between;gap:.6rem;padding:.45rem .6rem;background:var(--surface);border-radius:8px">
             <div style="display:flex;align-items:center;gap:.55rem;min-width:0">
               <img data-tdoc-img alt="Preview" style="display:none;width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--border)">

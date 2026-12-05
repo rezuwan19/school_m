@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccessController;
+use App\Http\Controllers\AdmitCardController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\FeeController;
 use App\Http\Controllers\IdCardController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\StudentDocumentController;
 use App\Http\Controllers\StudentFieldConfigController;
 use App\Http\Controllers\TeacherController;
 use App\Http\Controllers\TeacherDocumentController;
+use App\Http\Controllers\TelegramAlertController;
 use App\Http\Controllers\UpdateController;
 use Illuminate\Support\Facades\Route;
 
@@ -94,9 +96,15 @@ Route::middleware('can:results.marks')->prefix('results')->group(function () {
     Route::get('/template', [ResultsController::class, 'templateCsv'])->name('results.template');
 });
 
+Route::get('/admit-cards', [AdmitCardController::class, 'index'])->name('admit_cards.index');
+Route::get('/students/{student:uid}/admit-card/{exam}', [AdmitCardController::class, 'show'])->name('admit_cards.show');
+
 // সেটিংস ও আপডেট
 Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit')->middleware('can:management.settings');
 Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update')->middleware('can:management.settings');
+Route::get('/alerts', [TelegramAlertController::class, 'index'])->name('alerts.index');
+Route::post('/alerts/summary', [TelegramAlertController::class, 'sendSummary'])->name('alerts.send_summary');
+Route::post('/alerts/test', [TelegramAlertController::class, 'sendTest'])->name('alerts.test');
 
 Route::middleware('can:staff.manage')->group(function () {
     Route::get('/access', [AccessController::class, 'index'])->name('access.index');

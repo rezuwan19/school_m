@@ -53,12 +53,9 @@ class StudentFieldConfigService
         // Module 5: Document Attachments
         'doc_student_photo' => ['label' => 'Student Passport-Size Photograph', 'module' => 'Document Attachments'],
         'doc_birth_certificate' => ['label' => 'Student Birth Certificate Scan', 'module' => 'Document Attachments'],
-        'doc_father_nid_front' => ['label' => "Father's NID (Front Side)", 'module' => 'Document Attachments'],
-        'doc_father_nid_back' => ['label' => "Father's NID (Back Side)", 'module' => 'Document Attachments'],
-        'doc_mother_nid_front' => ['label' => "Mother's NID (Front Side)", 'module' => 'Document Attachments'],
-        'doc_mother_nid_back' => ['label' => "Mother's NID (Back Side)", 'module' => 'Document Attachments'],
-        'doc_guardian_nid_front' => ['label' => "Other Guardian's NID (Front Side)", 'module' => 'Document Attachments'],
-        'doc_guardian_nid_back' => ['label' => "Other Guardian's NID (Back Side)", 'module' => 'Document Attachments'],
+        'doc_father_nid' => ['label' => "Father's NID", 'module' => 'Document Attachments'],
+        'doc_mother_nid' => ['label' => "Mother's NID", 'module' => 'Document Attachments'],
+        'doc_guardian_nid' => ['label' => "Other Guardian's NID", 'module' => 'Document Attachments'],
         'doc_blood_group_report' => ['label' => 'Student Blood Group Test Report', 'module' => 'Document Attachments'],
 
         // Module 6: Academic Information
@@ -296,6 +293,11 @@ class StudentFieldConfigService
             'academic_year_id' => [$isUpdate && $hasEnrollmentAlready ? 'nullable' : 'required', 'exists:academic_years,id'],
             'section_id' => [$isDraft || ($isUpdate && $hasEnrollmentAlready) ? 'nullable' : 'required', 'exists:sections,id'],
             'roll_no' => [$isDraft || ($isUpdate && $hasEnrollmentAlready) ? 'nullable' : 'required', 'integer', 'min:1'],
+            'student_type' => ['nullable', Rule::in(array_keys(Student::STUDENT_TYPES))],
+            'session_fee_status' => ['nullable', Rule::in(array_keys(Student::SESSION_FEE_STATUSES))],
+            'opening_due_months' => ['nullable', 'integer', 'min:0', 'max:60'],
+            'opening_due_amount' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
+            'opening_due_note' => ['nullable', 'string', 'max:500'],
 
             // Module 1: Personal
             'name' => ['required', 'string', 'max:150'],
@@ -394,15 +396,12 @@ class StudentFieldConfigService
 
             // Module 5: Documents (JPG/PNG for photo; JPG/PNG/PDF for documents, max 5MB = 5120 KB)
             'documents' => ['nullable', 'array'],
-            'documents.student_photo' => [$docReq('doc_student_photo', 'student_photo'), 'file', 'mimes:jpg,jpeg,png', 'max:5120'],
-            'documents.birth_certificate' => [$docReq('doc_birth_certificate', 'birth_certificate'), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-            'documents.father_nid_front' => [$docReq('doc_father_nid_front', 'father_nid_front'), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-            'documents.father_nid_back' => [$docReq('doc_father_nid_back', 'father_nid_back'), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-            'documents.mother_nid_front' => [$docReq('doc_mother_nid_front', 'mother_nid_front'), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-            'documents.mother_nid_back' => [$docReq('doc_mother_nid_back', 'mother_nid_back'), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-            'documents.guardian_nid_front' => [$docReq('doc_guardian_nid_front', 'guardian_nid_front', true), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-            'documents.guardian_nid_back' => [$docReq('doc_guardian_nid_back', 'guardian_nid_back', true), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-            'documents.blood_group_report' => [$docReq('doc_blood_group_report', 'blood_group_report'), 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'documents.student_photo' => StudentDocumentService::validationRulesFor('student_photo', $docReq('doc_student_photo', 'student_photo')),
+            'documents.birth_certificate' => StudentDocumentService::validationRulesFor('birth_certificate', $docReq('doc_birth_certificate', 'birth_certificate')),
+            'documents.father_nid' => StudentDocumentService::validationRulesFor('father_nid', $docReq('doc_father_nid', 'father_nid')),
+            'documents.mother_nid' => StudentDocumentService::validationRulesFor('mother_nid', $docReq('doc_mother_nid', 'mother_nid')),
+            'documents.guardian_nid' => StudentDocumentService::validationRulesFor('guardian_nid', $docReq('doc_guardian_nid', 'guardian_nid', true)),
+            'documents.blood_group_report' => StudentDocumentService::validationRulesFor('blood_group_report', $docReq('doc_blood_group_report', 'blood_group_report')),
             'remove_documents' => ['nullable', 'array'],
             'remove_documents.*' => ['string', 'max:40'],
         ];

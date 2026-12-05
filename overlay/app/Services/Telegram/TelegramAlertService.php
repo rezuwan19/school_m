@@ -1,0 +1,360 @@
+<?php
+
+namespace App\Services\Telegram;
+
+use App\Models\AcademicYear;
+use App\Models\Attendance;
+use App\Models\Enrollment;
+use App\Models\Notice;
+use App\Models\Section;
+use App\Models\Setting;
+use App\Models\Student;
+use App\Models\Teacher;
+use App\Services\Attendance\HolidayCalendar;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+
+class TelegramAlertService
+{
+    public function botToken(): string
+    {
+        return trim((string) Setting::get('telegram.bot_token', ''));
+    }
+
+    public function principalChatIds(): string
+    {
+        return trim((string) Setting::get('telegram.principal_chat_id', ''));
+    }
+
+    public function noticeChatIds(): string
+    {
+        return trim((string) Setting::get('telegram.notice_chat_id', ''));
+    }
+
+    /**
+     * Send a message to one or more comma-separated Telegram chat IDs using the shared bot token.
+     *
+     * @return array{sent: int, failed: int, errors: list<string>}
+     */
+    public function sendMessage(string $chatIdsRaw, string $text): array
+    {
+        $token = $this->botToken();
+        $chatIds = array_values(array_filter(array_map('trim', preg_split('/[\s,]+/', $chatIdsRaw) ?: [])));
+
+        if ($token === '' || $chatIds === []) {
+            return ['sent' => 0, 'failed' => 0, 'errors' => ['Telegram bot token or chat ID is not configured.']];
+        }
+
+        if (mb_strlen($text) > 4000) {
+            $text = mb_substr($text, 0, 3970) . "\n\n...(truncated)";
+        }
+
+        $sent = 0;
+        $failed = 0;
+        $errors = [];
+
+        foreach ($chatIds as $chatId) {
+            try {
+                $resp = Http::timeout(5)->post("https://api.telegram.org/bot{$token}/sendMessage", [
+                    'chat_id' => $chatId,
+                    'text' => $text,
+                    'parse_mode' => 'HTML',
+                    'disable_web_page_preview' => true,
+                ]);
+
+                if ($resp->successful() && ($resp->json('ok') !== false)) {
+                    $sent++;
+                } else {
+                    $failed++;
+                    $desc = (string) ($resp->json('description') ?? ('HTTP ' . $resp->status()));
+                    $errors[] = "Chat {$chatId}: {$desc}";
+                    Log::warning('Telegram API error', ['chat_id' => $chatId, 'status' => $resp->status(), 'body' => $resp->body()]);
+                }
+            } catch (\Throwable $e) {
+                $failed++;
+                $errors[] = "Chat {$chatId}: {$e->getMessage()}";
+                Log::warning('Telegram API request failed', ['chat_id' => $chatId, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return ['sent' => $sent, 'failed' => $failed, 'errors' => $errors];
+    }
+
+    /**
+     * Real-time alert to Principal/Headmaster when a teacher signs in/out or a student checks in/out.
+     */
+    public function notifyAttendanceEvent(
+        string $personType,
+        string $name,
+        string $uid,
+        ?string $detail,
+        string $action,
+        string $status,
+        string $time
+    ): void {
+        $chatIds = $this->principalChatIds();
+        if ($this->botToken() === '' || $chatIds === '') {
+            return;
+        }
+
+        $school = $this->esc(Setting::get('school.name', 'School'));
+        $safeName = $this->esc($name);
+        $safeUid = $this->esc($uid);
+        $safeDetail = $detail ? $this->esc($detail) : '-';
+
+        if ($personType === 'teacher') {
+            $heading = $action === 'check_out' ? '🏫 Teacher Check-Out' : '👨‍🏫 Teacher Sign-In Alert';
+            $statusLabel = $action === 'check_out' ? 'Checked Out' : ($status === 'late' ? 'Late' : 'Present');
+            $msg = "<b>{$heading}</b> ({$school})\n"
+                . "<b>Teacher:</b> {$safeName} (<code>{$safeUid}</code>)\n"
+                . "<b>Role:</b> {$safeDetail}\n"
+                . "<b>Status:</b> {$statusLabel}\n"
+                . "<b>Time:</b> {$time}";
+        } else {
+            $heading = $action === 'check_out' ? '🎒 Student Check-Out' : '🎓 Student Attendance Alert';
+            $statusLabel = $action === 'check_out' ? 'Checked Out' : ($status === 'late' ? 'Late' : 'Present');
+            $msg = "<b>{$heading}</b> ({$school})\n"
+                . "<b>Student:</b> {$safeName} (<code>{$safeUid}</code>)\n"
+                . "<b>Class:</b> {$safeDetail}\n"
+                . "<b>Status:</b> {$statusLabel}\n"
+                . "<b>Time:</b> {$time}";
+        }
+
+        $this->sendMessage($chatIds, $msg);
+    }
+
+    /**
+     * Publish a school notice to the configured Telegram Notice Group.
+     *
+     * @return array{sent: int, failed: int, errors: list<string>}
+     */
+    public function publishNotice(Notice $notice): array
+    {
+        $school = $this->esc(Setting::get('school.name', 'School'));
+        $title = $this->esc($notice->title);
+        $date = $notice->published_on ? $notice->published_on->toDateString() : today()->toDateString();
+        $body = $this->esc($notice->body);
+
+        $msg = "📢 <b>{$school} — Notice</b>\n"
+            . "<b>{$title}</b>\n"
+            . "<i>Date: {$date}</i>\n\n"
+            . $body;
+
+        return $this->sendMessage($this->noticeChatIds(), $msg);
+    }
+
+    /**
+     * Build the end-of-day attendance summary, class-wise breakdown, absent list, and teacher sign-in report.
+     *
+     * @return array{text: string, stats: array<string, mixed>}
+     */
+    public function buildDailySummary(?string $date = null): array
+    {
+        $date ??= today()->toDateString();
+        $school = Setting::get('school.name', 'School');
+        $holiday = (new HolidayCalendar())->forDate($date);
+        $year = AcademicYear::current();
+
+        $activeTeachers = Teacher::with('user')->where('status', 'active')->get();
+        $teacherRecs = Attendance::query()
+            ->where('person_type', 'teacher')
+            ->where('attendance_date', $date)
+            ->get()
+            ->keyBy('person_id');
+
+        $teacherPresentList = [];
+        $teacherAbsentList = [];
+        foreach ($activeTeachers as $t) {
+            $tName = $t->user->name ?? $t->employee_no ?? $t->uid;
+            $rec = $teacherRecs->get($t->id);
+            if ($rec) {
+                $teacherPresentList[] = [
+                    'name' => $tName,
+                    'uid' => $t->uid,
+                    'time' => $rec->check_in_at?->format('H:i') ?? '-',
+                    'status' => $rec->status,
+                ];
+            } else {
+                $teacherAbsentList[] = ['name' => $tName, 'uid' => $t->uid];
+            }
+        }
+
+        $sections = Section::with('schoolClass')->get()->sortBy(fn ($s) => [$s->schoolClass->numeric_level, $s->name])->values();
+        $studentRecs = Attendance::query()
+            ->where('person_type', 'student')
+            ->where('attendance_date', $date)
+            ->get()
+            ->keyBy('person_id');
+
+        $classBreakdown = [];
+        $absentStudents = [];
+        $totalStudents = 0;
+        $totalPresent = 0;
+        $totalLate = 0;
+
+        if ($year) {
+            $enrollments = Enrollment::query()
+                ->with('student')
+                ->where('academic_year_id', $year->id)
+                ->orderBy('roll_no')
+                ->get()
+                ->filter(fn ($e) => $e->student && $e->student->status === 'active')
+                ->groupBy('section_id');
+
+            foreach ($sections as $sec) {
+                $secEnrollments = $enrollments->get($sec->id, collect());
+                if ($secEnrollments->isEmpty()) {
+                    continue;
+                }
+                $secTotal = $secEnrollments->count();
+                $secPresent = 0;
+                $secLate = 0;
+
+                foreach ($secEnrollments as $enr) {
+                    $rec = $studentRecs->get($enr->student_id);
+                    if ($rec) {
+                        if ($rec->status === 'late') {
+                            $secLate++;
+                        } else {
+                            $secPresent++;
+                        }
+                    } else {
+                        $absentStudents[] = [
+                            'name' => $enr->student->name,
+                            'roll' => $enr->roll_no,
+                            'section' => $sec->label(),
+                        ];
+                    }
+                }
+
+                $secAttended = $secPresent + $secLate;
+                $secAbsent = $holiday ? 0 : max(0, $secTotal - $secAttended);
+                $pct = $secTotal > 0 ? (int) round(($secAttended / $secTotal) * 100) : 0;
+
+                $classBreakdown[] = [
+                    'label' => $sec->label(),
+                    'total' => $secTotal,
+                    'attended' => $secAttended,
+                    'present' => $secPresent,
+                    'late' => $secLate,
+                    'absent' => $secAbsent,
+                    'pct' => $pct,
+                ];
+
+                $totalStudents += $secTotal;
+                $totalPresent += $secPresent;
+                $totalLate += $secLate;
+            }
+        } else {
+            $totalStudents = Student::where('status', 'active')->count();
+            $totalPresent = $studentRecs->where('status', 'present')->count();
+            $totalLate = $studentRecs->where('status', 'late')->count();
+        }
+
+        $totalAttended = $totalPresent + $totalLate;
+        $totalAbsent = $holiday ? 0 : max(0, $totalStudents - $totalAttended);
+        $overallPct = $totalStudents > 0 ? (int) round(($totalAttended / $totalStudents) * 100) : 0;
+
+        $lines = [];
+        $lines[] = "📊 <b>" . $this->esc($school) . " — Daily Attendance Report</b>";
+        $lines[] = "<b>Date:</b> {$date}";
+        if ($holiday) {
+            $lines[] = "🏖 <b>Holiday:</b> " . $this->esc($holiday['title']);
+        }
+        $lines[] = "";
+        $lines[] = "<b>🎓 Students:</b> {$totalAttended}/{$totalStudents} ({$overallPct}%) | Present: {$totalPresent}, Late: {$totalLate}, Absent: {$totalAbsent}";
+
+        if ($classBreakdown !== []) {
+            $lines[] = "";
+            $lines[] = "<b>Class-wise Attendance:</b>";
+            foreach ($classBreakdown as $cb) {
+                $lines[] = "• " . $this->esc($cb['label']) . ": {$cb['attended']}/{$cb['total']} ({$cb['pct']}%) — Absent: {$cb['absent']}";
+            }
+        }
+
+        $lines[] = "";
+        $lines[] = "<b>👨‍🏫 Teachers Present (" . count($teacherPresentList) . "/" . $activeTeachers->count() . "):</b>";
+        if ($teacherPresentList === []) {
+            $lines[] = "• None";
+        } else {
+            foreach ($teacherPresentList as $tp) {
+                $tag = $tp['status'] === 'late' ? ' (Late)' : '';
+                $lines[] = "• " . $this->esc($tp['name']) . " — {$tp['time']}{$tag}";
+            }
+        }
+
+        if (! $holiday && $teacherAbsentList !== []) {
+            $lines[] = "";
+            $lines[] = "<b>❌ Teachers Absent (" . count($teacherAbsentList) . "):</b>";
+            foreach ($teacherAbsentList as $ta) {
+                $lines[] = "• " . $this->esc($ta['name']);
+            }
+        }
+
+        if (! $holiday && $absentStudents !== []) {
+            $lines[] = "";
+            $lines[] = "<b>❌ Absent Students (" . count($absentStudents) . "):</b>";
+            $maxShow = 35;
+            foreach (array_slice($absentStudents, 0, $maxShow) as $as) {
+                $lines[] = "• " . $this->esc($as['name']) . " (" . $this->esc($as['section']) . ", Roll {$as['roll']})";
+            }
+            if (count($absentStudents) > $maxShow) {
+                $lines[] = "• ...and " . (count($absentStudents) - $maxShow) . " more";
+            }
+        }
+
+        return [
+            'text' => implode("\n", $lines),
+            'stats' => [
+                'date' => $date,
+                'holiday' => $holiday,
+                'students_total' => $totalStudents,
+                'students_attended' => $totalAttended,
+                'students_present' => $totalPresent,
+                'students_late' => $totalLate,
+                'students_absent' => $totalAbsent,
+                'students_pct' => $overallPct,
+                'class_breakdown' => $classBreakdown,
+                'absent_students' => $absentStudents,
+                'teachers_total' => $activeTeachers->count(),
+                'teachers_present' => $teacherPresentList,
+                'teachers_absent' => $teacherAbsentList,
+            ],
+        ];
+    }
+
+    /**
+     * Send the daily attendance & absent summary to Principal / Headmaster chat IDs.
+     *
+     * @return array{sent: int, failed: int, errors: list<string>, stats: array<string, mixed>}
+     */
+    public function sendDailySummary(?string $date = null): array
+    {
+        $summary = $this->buildDailySummary($date);
+        $res = $this->sendMessage($this->principalChatIds(), $summary['text']);
+
+        return $res + ['stats' => $summary['stats']];
+    }
+
+    /**
+     * Send a test message to verify bot token + chat ID configuration.
+     *
+     * @return array{sent: int, failed: int, errors: list<string>}
+     */
+    public function sendTestAlert(string $target): array
+    {
+        $school = $this->esc(Setting::get('school.name', 'School'));
+        $chatIds = $target === 'notice' ? $this->noticeChatIds() : $this->principalChatIds();
+        $label = $target === 'notice' ? 'School Notice Group' : 'Principal / Headmaster Alert';
+
+        return $this->sendMessage(
+            $chatIds,
+            "✅ <b>{$school}</b> — Telegram test successful for <b>{$label}</b> (" . now()->format('Y-m-d H:i') . ")."
+        );
+    }
+
+    private function esc(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}

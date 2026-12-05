@@ -464,9 +464,48 @@
       @endif
     </div>
 
+    <div class="inset-panel" style="margin-top:.85rem">
+      <div class="grid grid-2">
+        <div>
+          <label for="f_student_type">Student Admission Type</label>
+          <select id="f_student_type" name="student_type" data-review-label="Student Type" style="width:100%">
+            @foreach (\App\Models\Student::STUDENT_TYPES as $stKey => $stLabel)
+              <option value="{{ $stKey }}" @selected($val('student_type', 'new') === $stKey)>{{ $stLabel }}</option>
+            @endforeach
+          </select>
+          <p class="mute" style="font-size:.78rem;margin-top:.25rem">Old students skip Session/Admission fees; monthly billing applies from software live date.</p>
+        </div>
+        <div id="oldStudentSessionWrap" style="{{ $val('student_type', 'new') === 'old' ? '' : 'display:none' }}">
+          <label for="f_session_fee_status">Session Fee Status (Old Student)</label>
+          <select id="f_session_fee_status" name="session_fee_status" style="width:100%">
+            <option value="paid_before_live" @selected($val('session_fee_status', 'paid_before_live') === 'paid_before_live')>Already Paid (Before Software Launch)</option>
+            <option value="exempt" @selected($val('session_fee_status') === 'exempt')>Not Applicable (Old Student)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="oldStudentDueWrap" style="margin-top:.75rem;{{ $val('student_type', 'new') === 'old' ? '' : 'display:none' }}">
+        <div style="font-weight:600;margin-bottom:.35rem">Previous / Opening Tuition Due (Optional — goes to Accountant &rarr; Head Sir)</div>
+        <div class="grid grid-3">
+          <div>
+            <label for="f_opening_due_months">Due Months (e.g. 2 or 3)</label>
+            <input id="f_opening_due_months" type="number" min="0" max="60" name="opening_due_months" value="{{ old('opening_due_months', 0) }}" style="width:100%">
+          </div>
+          <div>
+            <label for="f_opening_due_amount">Estimated Due Amount (৳)</label>
+            <input id="f_opening_due_amount" type="number" min="0" step="0.01" name="opening_due_amount" value="{{ old('opening_due_amount', '') }}" placeholder="0.00" style="width:100%">
+          </div>
+          <div>
+            <label for="f_opening_due_note">Due Note / Remarks</label>
+            <input id="f_opening_due_note" name="opening_due_note" value="{{ old('opening_due_note', '') }}" placeholder="e.g. 2 months unpaid before Jan 1" style="width:100%">
+          </div>
+        </div>
+      </div>
+    </div>
+
     @if (! $isEdit || $wasDraft)
       @can('fees.invoice')
-      <div class="inset-panel" style="margin-top:.85rem">
+      <div id="newStudentFeeChargeWrap" class="inset-panel" style="margin-top:.85rem;{{ $val('student_type', 'new') === 'old' ? 'display:none' : '' }}">
         <label class="check-label">
           <input type="checkbox" name="charge_fees" value="1" @checked(old('charge_fees', '1') == '1')>
           <span>Create the admission fee and session charge invoices now (amounts come from the <a href="{{ route('fees.structure') }}">fee structure</a>)</span>
@@ -474,6 +513,23 @@
       </div>
       @endcan
     @endif
+    <script>
+      (function () {
+        const typeEl = document.getElementById('f_student_type');
+        const sesWrap = document.getElementById('oldStudentSessionWrap');
+        const dueWrap = document.getElementById('oldStudentDueWrap');
+        const newWrap = document.getElementById('newStudentFeeChargeWrap');
+        function syncStudentType() {
+          if (!typeEl) return;
+          const isOld = typeEl.value === 'old';
+          if (sesWrap) sesWrap.style.display = isOld ? '' : 'none';
+          if (dueWrap) dueWrap.style.display = isOld ? '' : 'none';
+          if (newWrap) newWrap.style.display = isOld ? 'none' : '';
+        }
+        typeEl?.addEventListener('change', syncStudentType);
+        syncStudentType();
+      })();
+    </script>
   </section>
 
   {{-- STEP 5: MODULE 7 - ADDRESS INFORMATION --}}
@@ -596,7 +652,7 @@
             <label for="doc_{{ $docKey }}" style="margin:0;font-weight:600;color:var(--text)">
               {{ $docMeta['label'] }} {{ $req($cfgKey) && ! $existingDoc ? '*' : '' }}
             </label>
-            <span class="mute" style="font-size:.75rem">{{ strtoupper(str_replace(',', ', ', $docMeta['mimes'])) }}</span>
+            <span class="mute" style="font-size:.75rem">{{ strtoupper(str_replace(',', ', ', $docMeta['mimes'])) }} · Max {{ \App\Services\Students\StudentDocumentService::MAX_FILE_SIZE_MB }} MB</span>
           </div>
 
           @if ($existingDoc)
@@ -612,15 +668,20 @@
             </div>
           @endif
 
-          <input
-            type="file"
-            id="doc_{{ $docKey }}"
-            name="documents[{{ $docKey }}]"
-            accept="{{ $docMeta['accept'] }}"
-            data-doc-input="{{ $docKey }}"
-            @disabled($ro($cfgKey))
-            style="width:100%"
-          >
+          <div data-upload-wrap>
+            <input
+              type="file"
+              id="doc_{{ $docKey }}"
+              name="documents[{{ $docKey }}]"
+              accept="{{ $docMeta['accept'] }}"
+              data-doc-input="{{ $docKey }}"
+              data-allowed-exts="{{ $docMeta['mimes'] }}"
+              data-max-bytes="{{ \App\Services\Students\StudentDocumentService::MAX_FILE_SIZE_BYTES }}"
+              @disabled($ro($cfgKey))
+              style="width:100%"
+            >
+            <div data-file-error style="color:var(--danger,#c62828);font-size:.78rem;margin-top:.35rem;display:none"></div>
+          </div>
           <div data-doc-preview="{{ $docKey }}" style="display:none;margin-top:.55rem;align-items:center;justify-content:space-between;gap:.6rem;padding:.45rem .6rem;background:var(--surface);border-radius:8px">
             <div style="display:flex;align-items:center;gap:.55rem;min-width:0">
               <img data-doc-img alt="Preview" style="display:none;width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--border)">

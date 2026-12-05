@@ -34,7 +34,7 @@
   <h2>Amounts per class for {{ $year->name }} (taka)</h2>
   <p class="mute" style="margin-bottom:.85rem">
     Every class has <strong>School / Class fee</strong>, <strong>Coaching fee</strong>, and <strong>Session fee</strong> (plus Admission fee).
-    Exam fees are set directly when creating an exam in <a href="{{ route('results.index') }}">Results</a> for the target class(es).
+    Exam fees are set directly when creating an exam in <a href="{{ route('results.index') }}">Exam &amp; Results</a> for the target class(es).
     Leave a box empty (or 0) if not applicable.
   </p>
   <div class="table-wrap">

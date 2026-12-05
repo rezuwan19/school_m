@@ -409,6 +409,74 @@
     });
   }
 
+  /* 7. Client-side file upload format & size validation */
+  function initFileUploadLimits() {
+    const extToMime = {
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png',
+      pdf: 'application/pdf',
+    };
+
+    function getErrorBox(input) {
+      const scope = input.closest('[data-upload-wrap]') || input.parentElement;
+      let box = scope ? scope.querySelector('[data-file-error]') : null;
+      if (!box && input.parentElement) {
+        box = document.createElement('div');
+        box.setAttribute('data-file-error', '');
+        box.style.cssText = 'color:var(--danger,#c62828);font-size:.78rem;margin-top:.35rem;display:none';
+        input.insertAdjacentElement('afterend', box);
+      }
+      return box;
+    }
+
+    document.addEventListener('change', (e) => {
+      const input = e.target;
+      if (!(input instanceof HTMLInputElement) || input.type !== 'file') return;
+
+      const maxBytes = Number(input.dataset.maxBytes || 0);
+      const rawExts = (input.dataset.allowedExts || '').trim();
+      if (!maxBytes && !rawExts) return;
+
+      const errorBox = getErrorBox(input);
+      const file = input.files && input.files[0];
+      if (!file) {
+        if (errorBox) { errorBox.textContent = ''; errorBox.style.display = 'none'; }
+        return;
+      }
+
+      const allowedExts = rawExts ? rawExts.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
+      const allowedMimes = new Set(allowedExts.map((ext) => extToMime[ext]).filter(Boolean));
+      const ext = (file.name.includes('.') ? file.name.split('.').pop() : '').toLowerCase();
+
+      let errorMsg = '';
+      if (allowedExts.length > 0) {
+        const extOk = allowedExts.includes(ext);
+        const mimeOk = !file.type || allowedMimes.size === 0 || allowedMimes.has(file.type.toLowerCase());
+        if (!extOk || !mimeOk) {
+          errorMsg = 'Unsupported format (' + file.name + '). Allowed: ' + allowedExts.map((x) => x.toUpperCase()).join(', ') + '.';
+        }
+      }
+
+      if (!errorMsg && maxBytes > 0 && file.size > maxBytes) {
+        const maxMb = (maxBytes / (1024 * 1024)).toFixed(maxBytes % (1024 * 1024) === 0 ? 0 : 1);
+        const fileMb = (file.size / (1024 * 1024)).toFixed(2);
+        errorMsg = 'File "' + file.name + '" (' + fileMb + ' MB) exceeds the ' + maxMb + ' MB limit.';
+      }
+
+      if (errorMsg) {
+        input.value = '';
+        if (errorBox) {
+          errorBox.textContent = errorMsg;
+          errorBox.style.display = 'block';
+        }
+      } else if (errorBox) {
+        errorBox.textContent = '';
+        errorBox.style.display = 'none';
+      }
+    }, true);
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     initScrollChrome();
     initInstantPress();
@@ -416,5 +484,6 @@
     initMobileSheet();
     initToasts();
     initConfirmSheets();
+    initFileUploadLimits();
   });
 })();

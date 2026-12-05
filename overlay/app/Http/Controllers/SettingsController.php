@@ -20,6 +20,9 @@ class SettingsController extends Controller
         'fees.late_fee_cap' => ['Late fee maximum (0 = no limit)', '0', ''],
         'fees.monthly_due_day' => ['Monthly tuition due day (1-28)', '10', 'default due date when generating monthly invoices'],
         'fees.admission_due_days' => ['Admission invoices due after (days)', '7', 'admission fee and session charge are due this many days after the admission date'],
+        'telegram.bot_token' => ['Telegram Bot Token (shared)', '', 'BotFather token shared for both Principal/Headmaster alerts and School Notice Group'],
+        'telegram.principal_chat_id' => ['Principal / Headmaster Alert Chat ID', '', 'Telegram chat/group ID for student attendance, teacher sign-in, and daily absent alerts (comma-separated for multiple)'],
+        'telegram.notice_chat_id' => ['School Notice Group Chat ID', '', 'Telegram group/channel ID where published school notices are sent'],
     ];
 
     public function edit()
@@ -39,6 +42,9 @@ class SettingsController extends Controller
             'fees_late_fee_type' => 'nullable|in:none,flat,per_day',
             'fees_late_fee_amount' => 'nullable|numeric|min:0', 'fees_late_grace_days' => 'nullable|integer|min:0|max:365', 'fees_late_fee_cap' => 'nullable|numeric|min:0',
             'fees_monthly_due_day' => 'nullable|integer|min:1|max:28', 'fees_admission_due_days' => 'nullable|integer|min:0|max:365',
+            'telegram_bot_token' => 'nullable|string|max:200',
+            'telegram_principal_chat_id' => 'nullable|string|max:200',
+            'telegram_notice_chat_id' => 'nullable|string|max:200',
         ]);
         foreach (array_keys(self::FIELDS) as $k) {
             $input = str_replace('.', '_', $k);

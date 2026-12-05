@@ -9,6 +9,7 @@ use App\Models\Student;
 use App\Models\Teacher;
 use App\Models\User;
 use App\Services\Identity\UidGenerator;
+use App\Services\Telegram\TelegramAlertService;
 use DateTimeImmutable;
 
 class AttendanceService
@@ -83,10 +84,12 @@ class AttendanceService
                     'check_in_at' => $now->format('Y-m-d H:i:s'), 'status' => $d['status'], 'source' => 'scan', 'scanned_by' => $by,
                 ]);
                 $late = $d['status'] === 'late';
+                app(TelegramAlertService::class)->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_in', $d['status'], $time);
 
                 return $this->ok($late ? 'warning' : 'success', ($late ? 'Late ' : 'Present ') . $time, $name, $p->uid, $detail, $time, $photoUrl);
             case 'check_out':
                 $rec->update(['check_out_at' => $now->format('Y-m-d H:i:s')]);
+                app(TelegramAlertService::class)->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_out', 'present', $time);
 
                 return $this->ok('success', 'Check-out ' . $time, $name, $p->uid, $detail, $time, $photoUrl);
             case 'already_present':
@@ -151,17 +154,42 @@ class AttendanceService
                 'source' => 'manual',
                 'scanned_by' => $by,
             ]);
+            $this->notifyManualEvent($personType, $personId, 'check_in', substr($stamp, 11, 5));
 
             return 'Marked present.';
         }
 
         if (! $rec->check_out_at) {
+            $outTime = $now->format('H:i');
             $rec->update(['check_out_at' => $now->format('Y-m-d H:i:s')]);
+            $this->notifyManualEvent($personType, $personId, 'check_out', $outTime);
 
             return 'Checked out.';
         }
 
         return 'Already checked in and out for this date.';
+    }
+
+    private function notifyManualEvent(string $personType, int $personId, string $action, string $time): void
+    {
+        if ($personType === 'student') {
+            $s = Student::find($personId);
+            if (! $s) {
+                return;
+            }
+            $e = $s->currentEnrollment();
+            $detail = $e ? $e->label() . ' · ' . $e->academicYear->name : null;
+            app(TelegramAlertService::class)->notifyAttendanceEvent('student', $s->name, $s->uid, $detail, $action, 'present', $time);
+
+            return;
+        }
+
+        $t = Teacher::with('user')->find($personId);
+        if (! $t) {
+            return;
+        }
+        $name = $t->user->name ?? $t->employee_no ?? $t->uid;
+        app(TelegramAlertService::class)->notifyAttendanceEvent('teacher', $name, $t->uid, $t->designation ?? 'Teacher', $action, 'present', $time);
     }
 
     /**

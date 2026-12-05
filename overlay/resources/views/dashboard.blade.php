@@ -38,8 +38,11 @@
       <a class="btn sec sm" href="{{ route('students.index') }}">Students</a>
     @endcan
     @can('results.marks')
-      <a class="btn sec sm" href="{{ route('results.index') }}">Results</a>
+      <a class="btn sec sm" href="{{ route('results.index') }}">Exam &amp; Results</a>
     @endcan
+    @if (Route::has('routines.index'))
+      <a class="btn sec sm" href="{{ route('routines.index') }}">Routines &amp; Holidays</a>
+    @endif
     @can('students.create')
       <a class="btn sec sm" href="{{ route('students.create') }}">+ New admission</a>
     @endcan

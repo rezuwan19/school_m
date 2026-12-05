@@ -46,7 +46,7 @@
     <div class="fit"><button name="preview" value="1" class="sec">Preview</button><button>Generate</button></div>
   </form>
   <p class="mute" style="margin-top:.7rem">
-    Admission fee is charged automatically when admitting a new student. Exam fees are set per class when creating an exam in <a href="{{ route('results.index') }}">Results</a>, and custom fees can be added from <a href="{{ route('fees.index') }}">Fees Overview</a> or a student's profile.
+    Admission fee is charged automatically when admitting a new student. Exam fees are set per class when creating an exam in <a href="{{ route('results.index') }}">Exam &amp; Results</a>, and custom fees can be added from <a href="{{ route('fees.index') }}">Fees Overview</a> or a student's profile.
   </p>
 </div>
 @endif

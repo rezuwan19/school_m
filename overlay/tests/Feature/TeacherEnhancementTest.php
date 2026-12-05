@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Teacher;
 use App\Models\TeacherDocument;
 use App\Models\User;
+use App\Services\Domain\PersonRegistry;
 use Database\Seeders\CoreAccessSeeder;
 use Database\Seeders\PermissionsSeeder;
 use Database\Seeders\RolesSeeder;
@@ -46,7 +47,7 @@ class TeacherEnhancementTest extends TestCase
     public function test_teacher_create_edit_nid_encryption_address_emergency_and_private_documents(): void
     {
         $photo = UploadedFile::fake()->image('teacher.jpg', 300, 350);
-        $nidFront = UploadedFile::fake()->create('nid_front.pdf', 150, 'application/pdf');
+        $nidDocFile = UploadedFile::fake()->create('nid.pdf', 150, 'application/pdf');
 
         $this->actingAs($this->principal)->post(route('teachers.store'), [
             'name' => 'Mahmudul Hasan',
@@ -83,7 +84,7 @@ class TeacherEnhancementTest extends TestCase
             'emergency_contact_alt_mobile' => '01911223344',
             'documents' => [
                 'teacher_photo' => $photo,
-                'nid_front' => $nidFront,
+                'nid' => $nidDocFile,
             ],
         ])->assertRedirect()->assertSessionHasNoErrors();
 
@@ -99,7 +100,7 @@ class TeacherEnhancementTest extends TestCase
         $rawNid = DB::table('teachers')->where('id', $teacher->id)->value('nid_no');
         $this->assertNotSame('19881234567890123', $rawNid);
 
-        // Edit teacher & replace NID back
+        // Edit teacher & replace NID
         $this->actingAs($this->principal)->put(route('teachers.update', $teacher->uid), [
             'name' => 'Mahmudul Hasan Updated',
             'email' => 'mahmudul@school.test',
@@ -108,7 +109,7 @@ class TeacherEnhancementTest extends TestCase
             'nid_no' => '19881234567890123',
             'emergency_contact_name' => 'Karim Hasan',
             'documents' => [
-                'nid_back' => UploadedFile::fake()->create('nid_back.pdf', 120, 'application/pdf'),
+                'nid' => UploadedFile::fake()->create('nid_v2.pdf', 120, 'application/pdf'),
             ],
         ])->assertRedirect()->assertSessionHasNoErrors();
 
@@ -118,7 +119,7 @@ class TeacherEnhancementTest extends TestCase
 
         // Photo shows on attendance kiosk scan for attendance_scanner, while private NID doc returns 403
         $photoDoc = TeacherDocument::where('teacher_id', $teacher->id)->where('doc_type', 'teacher_photo')->firstOrFail();
-        $nidDoc = TeacherDocument::where('teacher_id', $teacher->id)->where('doc_type', 'nid_front')->firstOrFail();
+        $nidDoc = TeacherDocument::where('teacher_id', $teacher->id)->where('doc_type', 'nid')->firstOrFail();
         $scanner = $this->makeStaff('attendance_scanner', 'scanner-t@test.local');
 
         $this->actingAs($scanner)->post(route('attendance.scan'), ['uid' => $teacher->uid])->assertRedirect(route('attendance.kiosk'));
@@ -131,5 +132,33 @@ class TeacherEnhancementTest extends TestCase
         $this->actingAs($this->principal)->get(route('teachers.idcard', $teacher->uid))
             ->assertOk()
             ->assertSee('Mahmudul Hasan Updated');
+    }
+
+    public function test_teacher_photo_and_document_uploads_enforce_size_and_format_limits(): void
+    {
+        Storage::fake('local');
+        $reg = new PersonRegistry();
+        [, $teacher] = $reg->hireTeacher(
+            ['name' => 'Limit Test Teacher', 'email' => 'limit-teacher@test.local', 'password' => 'secret123'],
+            ['employee_no' => 'T-901']
+        );
+
+        // Unsupported image format rejected for teacher_photo
+        $this->actingAs($this->principal)->post(route('teachers.documents.store', $teacher->uid), [
+            'doc_type' => 'teacher_photo',
+            'file' => UploadedFile::fake()->create('avatar.webp', 100, 'image/webp'),
+        ])->assertSessionHasErrors('file');
+
+        // Oversized (> 5 MB / 5120 KB) image rejected
+        $this->actingAs($this->principal)->post(route('teachers.documents.store', $teacher->uid), [
+            'doc_type' => 'teacher_photo',
+            'file' => UploadedFile::fake()->image('huge.png', 100, 100)->size(5121),
+        ])->assertSessionHasErrors('file');
+
+        // Valid JPEG within 5 MB accepted
+        $this->actingAs($this->principal)->post(route('teachers.documents.store', $teacher->uid), [
+            'doc_type' => 'teacher_photo',
+            'file' => UploadedFile::fake()->image('valid.jpg', 200, 200)->size(1024),
+        ])->assertSessionHasNoErrors()->assertRedirect();
     }
 }

@@ -147,19 +147,31 @@
             </div>
           @endif
         </div>
-        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem;border-top:1px solid var(--border);padding-top:.45rem">
-          <form method="post" action="{{ route('teachers.documents.store', $teacher->uid) }}" enctype="multipart/form-data" style="display:flex;align-items:center;gap:.35rem;flex:1">
-            @csrf
-            <input type="hidden" name="doc_type" value="{{ $docKey }}">
-            <input type="file" name="file" accept="{{ $docMeta['accept'] }}" required style="font-size:.78rem;width:100%">
-            <button type="submit" class="sec sm">{{ $doc ? 'Replace' : 'Upload' }}</button>
-          </form>
-          @if ($doc)
-            <form method="post" action="{{ route('teachers.documents.destroy', [$teacher->uid, $doc->id]) }}" data-confirm="Remove {{ $docMeta['label'] }}?">
-              @csrf @method('DELETE')
-              <button type="submit" class="bad sm">Remove</button>
+        <div data-upload-wrap style="border-top:1px solid var(--border);padding-top:.45rem">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem">
+            <form method="post" action="{{ route('teachers.documents.store', $teacher->uid) }}" enctype="multipart/form-data" style="display:flex;align-items:center;gap:.35rem;flex:1">
+              @csrf
+              <input type="hidden" name="doc_type" value="{{ $docKey }}">
+              <input
+                type="file"
+                name="file"
+                accept="{{ $docMeta['accept'] }}"
+                data-allowed-exts="{{ $docMeta['mimes'] }}"
+                data-max-bytes="{{ \App\Services\Teachers\TeacherDocumentService::MAX_FILE_SIZE_BYTES }}"
+                required
+                style="font-size:.78rem;width:100%"
+              >
+              <button type="submit" class="sec sm">{{ $doc ? 'Replace' : 'Upload' }}</button>
             </form>
-          @endif
+            @if ($doc)
+              <form method="post" action="{{ route('teachers.documents.destroy', [$teacher->uid, $doc->id]) }}" data-confirm="Remove {{ $docMeta['label'] }}?">
+                @csrf @method('DELETE')
+                <button type="submit" class="bad sm">Remove</button>
+              </form>
+            @endif
+          </div>
+          <div class="mute" style="font-size:.73rem;margin-top:.25rem">Allowed: {{ strtoupper(str_replace(',', ', ', $docMeta['mimes'])) }} · Max {{ \App\Services\Teachers\TeacherDocumentService::MAX_FILE_SIZE_MB }} MB</div>
+          <div data-file-error style="color:var(--danger,#c62828);font-size:.78rem;margin-top:.25rem;display:none"></div>
         </div>
       </div>
     @endforeach

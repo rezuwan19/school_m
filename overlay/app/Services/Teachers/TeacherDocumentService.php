@@ -22,14 +22,8 @@ class TeacherDocumentService
             'accept' => '.jpg,.jpeg,.png',
             'sensitive' => false,
         ],
-        'nid_front' => [
-            'label' => 'NID Card (Front Side)',
-            'mimes' => 'jpg,jpeg,png,pdf',
-            'accept' => '.jpg,.jpeg,.png,.pdf',
-            'sensitive' => true,
-        ],
-        'nid_back' => [
-            'label' => 'NID Card (Back Side)',
+        'nid' => [
+            'label' => 'NID Card',
             'mimes' => 'jpg,jpeg,png,pdf',
             'accept' => '.jpg,.jpeg,.png,.pdf',
             'sensitive' => true,
@@ -47,6 +41,24 @@ class TeacherDocumentService
             'sensitive' => true,
         ],
     ];
+
+    public const MAX_FILE_SIZE_MB = 5;
+
+    public const MAX_FILE_SIZE_KB = self::MAX_FILE_SIZE_MB * 1024;
+
+    public const MAX_FILE_SIZE_BYTES = self::MAX_FILE_SIZE_KB * 1024;
+
+    /**
+     * Build Laravel validation rules for a given teacher document slot.
+     *
+     * @return array<int, string>
+     */
+    public static function validationRulesFor(string $docType, string $presenceRule = 'nullable'): array
+    {
+        $mimes = self::DOC_TYPES[$docType]['mimes'] ?? 'jpg,jpeg,png';
+
+        return [$presenceRule, 'file', "mimes:{$mimes}", 'max:' . self::MAX_FILE_SIZE_KB];
+    }
 
     public function canViewSensitive(?User $user): bool
     {

@@ -1,9 +1,9 @@
 @extends('layout')
-@section('title', 'Subject results')
+@section('title', 'Exam & Results')
 @section('content')
 <div class="page-head">
   <div>
-    <h1>Subject results &amp; Exams</h1>
+    <h1>Exam &amp; Results</h1>
     <p class="page-head-sub">
       @if ($isManager)
         Create class-specific exams with automatic exam fees, and enter or import subject marks.

@@ -32,39 +32,20 @@ class StudentDocumentService
             'accept' => '.jpg,.jpeg,.png,.pdf',
             'sensitive' => true,
         ],
-        'father_nid_front' => [
-            'label' => "Father's NID (Front Side)",
+        'father_nid' => [
+            'label' => "Father's NID",
             'mimes' => 'jpg,jpeg,png,pdf',
             'accept' => '.jpg,.jpeg,.png,.pdf',
             'sensitive' => true,
         ],
-        'father_nid_back' => [
-            'label' => "Father's NID (Back Side)",
+        'mother_nid' => [
+            'label' => "Mother's NID",
             'mimes' => 'jpg,jpeg,png,pdf',
             'accept' => '.jpg,.jpeg,.png,.pdf',
             'sensitive' => true,
         ],
-        'mother_nid_front' => [
-            'label' => "Mother's NID (Front Side)",
-            'mimes' => 'jpg,jpeg,png,pdf',
-            'accept' => '.jpg,.jpeg,.png,.pdf',
-            'sensitive' => true,
-        ],
-        'mother_nid_back' => [
-            'label' => "Mother's NID (Back Side)",
-            'mimes' => 'jpg,jpeg,png,pdf',
-            'accept' => '.jpg,.jpeg,.png,.pdf',
-            'sensitive' => true,
-        ],
-        'guardian_nid_front' => [
-            'label' => "Other Guardian's NID (Front Side)",
-            'mimes' => 'jpg,jpeg,png,pdf',
-            'accept' => '.jpg,.jpeg,.png,.pdf',
-            'sensitive' => true,
-            'only_others' => true,
-        ],
-        'guardian_nid_back' => [
-            'label' => "Other Guardian's NID (Back Side)",
+        'guardian_nid' => [
+            'label' => "Other Guardian's NID",
             'mimes' => 'jpg,jpeg,png,pdf',
             'accept' => '.jpg,.jpeg,.png,.pdf',
             'sensitive' => true,
@@ -78,12 +59,30 @@ class StudentDocumentService
         ],
     ];
 
+    public const MAX_FILE_SIZE_MB = 5;
+
+    public const MAX_FILE_SIZE_KB = self::MAX_FILE_SIZE_MB * 1024;
+
+    public const MAX_FILE_SIZE_BYTES = self::MAX_FILE_SIZE_KB * 1024;
+
     public const DOC_STATUSES = [
         'pending' => 'Pending',
         'approved' => 'Approved',
         'rejected' => 'Rejected',
         'correction_required' => 'Correction Required',
     ];
+
+    /**
+     * Build Laravel validation rules for a given student document slot.
+     *
+     * @return array<int, string>
+     */
+    public static function validationRulesFor(string $docType, string $presenceRule = 'nullable'): array
+    {
+        $mimes = self::DOC_TYPES[$docType]['mimes'] ?? 'jpg,jpeg,png';
+
+        return [$presenceRule, 'file', "mimes:{$mimes}", 'max:' . self::MAX_FILE_SIZE_KB];
+    }
 
     public function canViewSensitive(?User $user): bool
     {

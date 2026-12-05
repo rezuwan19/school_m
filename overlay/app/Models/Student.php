@@ -37,6 +37,17 @@ class Student extends Model
         'correction_required' => 'Correction Required',
     ];
 
+    public const STUDENT_TYPES = [
+        'new' => 'New Student',
+        'old' => 'Old Student (Existing before software launch)',
+    ];
+
+    public const SESSION_FEE_STATUSES = [
+        'applicable' => 'Applicable (New Admission)',
+        'paid_before_live' => 'Already Paid (Pre-launch)',
+        'exempt' => 'Not Applicable (Old Student)',
+    ];
+
     protected $guarded = [];
 
     protected $casts = [
@@ -69,6 +80,21 @@ class Student extends Model
     public function verifications()
     {
         return $this->hasMany(StudentVerification::class)->orderByDesc('id');
+    }
+
+    public function openingDueRequests()
+    {
+        return $this->hasMany(OpeningDueRequest::class)->orderByDesc('id');
+    }
+
+    public function admitCardOverrides()
+    {
+        return $this->hasMany(AdmitCardOverride::class)->orderByDesc('id');
+    }
+
+    public function isOldStudent(): bool
+    {
+        return ($this->student_type ?? 'new') === 'old';
     }
 
     public function photoDocument(): ?StudentDocument

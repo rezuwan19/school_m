@@ -10,11 +10,30 @@
       </a>
     @endif
     <a class="btn sec sm" href="{{ route('students.idcard', $student->uid) }}" target="_blank">ID card (with barcode)</a>
+    <a class="btn sec sm" href="{{ route('admit_cards.index') }}">Admit Cards</a>
     @can('scan.use')
       <a class="btn sec sm" href="{{ route('scan.show', $student->uid) }}">Scan view</a>
     @endcan
   </div>
 </div>
+
+@if ($student->isOldStudent())
+<div class="inset-panel" style="margin-bottom:.85rem;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem">
+  <div>
+    <span class="tag ok">Old Student</span>
+    <span class="mute" style="margin-left:.4rem">
+      Session Fee: {{ \App\Models\Student::SESSION_FEE_STATUSES[$student->session_fee_status ?? 'paid_before_live'] ?? 'Already Paid (Pre-launch)' }}
+    </span>
+  </div>
+  @if ($student->openingDueRequests()->exists())
+    @php($latestDueReq = $student->openingDueRequests()->first())
+    <span class="tag {{ $latestDueReq->status === 'approved' ? 'ok' : ($latestDueReq->status === 'changes_requested' ? 'bad' : 'warn') }}">
+      Opening Due: {{ \App\Models\OpeningDueRequest::STATUSES[$latestDueReq->status] ?? $latestDueReq->status }}
+      (৳{{ number_format((float) ($latestDueReq->accountant_verified_amount ?? $latestDueReq->estimated_amount), 2) }})
+    </span>
+  @endif
+</div>
+@endif
 
 @if (in_array($student->registration_status, ['draft', 'correction_required', 'rejected'], true))
 <div class="inset-panel" style="margin-bottom:1rem;border:1px solid var(--border)">
@@ -129,19 +148,31 @@
           @endif
 
           @if ($canManage)
-            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem">
-              <form method="post" action="{{ route('students.documents.store', $student->uid) }}" enctype="multipart/form-data" style="display:flex;align-items:center;gap:.4rem;flex:1">
-                @csrf
-                <input type="hidden" name="doc_type" value="{{ $docKey }}">
-                <input type="file" name="file" accept="{{ $docMeta['accept'] }}" required style="font-size:.78rem;width:100%">
-                <button type="submit" class="sec sm">{{ $doc ? 'Replace' : 'Upload' }}</button>
-              </form>
-              @if ($doc)
-                <form method="post" action="{{ route('students.documents.destroy', [$student->uid, $doc->id]) }}" data-confirm="Remove {{ $docMeta['label'] }}?">
-                  @csrf @method('DELETE')
-                  <button type="submit" class="bad sm">Remove</button>
+            <div data-upload-wrap>
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem">
+                <form method="post" action="{{ route('students.documents.store', $student->uid) }}" enctype="multipart/form-data" style="display:flex;align-items:center;gap:.4rem;flex:1">
+                  @csrf
+                  <input type="hidden" name="doc_type" value="{{ $docKey }}">
+                  <input
+                    type="file"
+                    name="file"
+                    accept="{{ $docMeta['accept'] }}"
+                    data-allowed-exts="{{ $docMeta['mimes'] }}"
+                    data-max-bytes="{{ \App\Services\Students\StudentDocumentService::MAX_FILE_SIZE_BYTES }}"
+                    required
+                    style="font-size:.78rem;width:100%"
+                  >
+                  <button type="submit" class="sec sm">{{ $doc ? 'Replace' : 'Upload' }}</button>
                 </form>
-              @endif
+                @if ($doc)
+                  <form method="post" action="{{ route('students.documents.destroy', [$student->uid, $doc->id]) }}" data-confirm="Remove {{ $docMeta['label'] }}?">
+                    @csrf @method('DELETE')
+                    <button type="submit" class="bad sm">Remove</button>
+                  </form>
+                @endif
+              </div>
+              <div class="mute" style="font-size:.73rem;margin-top:.25rem">Allowed: {{ strtoupper(str_replace(',', ', ', $docMeta['mimes'])) }} · Max {{ \App\Services\Students\StudentDocumentService::MAX_FILE_SIZE_MB }} MB</div>
+              <div data-file-error style="color:var(--danger,#c62828);font-size:.78rem;margin-top:.25rem;display:none"></div>
             </div>
           @endif
         </div>

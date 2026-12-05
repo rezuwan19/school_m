@@ -24,11 +24,23 @@
         @can('attendance.view')<a class="{{ request()->routeIs('attendance.report') ? 'is-active' : '' }}" href="{{ route('attendance.report') }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Attendance report</a>@endcan
         @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']))
           <a class="{{ request()->routeIs('attendance.visual') ? 'is-active' : '' }}" href="{{ route('attendance.visual') }}">Visual attendance</a>
+          @if (Route::has('alerts.index'))
+            <a class="{{ request()->routeIs('alerts.*') ? 'is-active' : '' }}" href="{{ route('alerts.index') }}">Alert board</a>
+          @endif
         @endif
         @can('students.view')<a class="{{ request()->routeIs('students.*') ? 'is-active' : '' }}" href="{{ route('students.index') }}">Students</a>@endcan
-        @can('results.marks')<a class="{{ request()->routeIs('results.*') ? 'is-active' : '' }}" href="{{ route('results.index') }}">Results</a>@endcan
+        @can('results.marks')<a class="{{ request()->routeIs('results.*') ? 'is-active' : '' }}" href="{{ route('results.index') }}">Exam &amp; Results</a>@endcan
+        @if (Route::has('routines.index'))
+          <a class="{{ request()->routeIs('routines.*') ? 'is-active' : '' }}" href="{{ route('routines.index') }}">Routines</a>
+        @endif
         @can('teachers.manage')<a class="{{ request()->routeIs('teachers.*') ? 'is-active' : '' }}" href="{{ route('teachers.index') }}">Teachers</a>@endcan
-        @can('fees.invoice')<a class="{{ request()->routeIs('fees.*') ? 'is-active' : '' }}" href="{{ route('fees.index') }}">Fees</a>@endcan
+        @can('fees.invoice')<a class="{{ request()->routeIs('fees.index', 'fees.structure*', 'fees.generate*', 'fees.dues', 'fees.collection') ? 'is-active' : '' }}" href="{{ route('fees.index') }}">Fees</a>@endcan
+        @if (Route::has('fees.approvals') && (auth()->user()?->can('fees.collect') || auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher'])))
+          <a class="{{ request()->routeIs('fees.approvals*') ? 'is-active' : '' }}" href="{{ route('fees.approvals') }}">Approvals</a>
+        @endif
+        @if (Route::has('admit_cards.index'))
+          <a class="{{ request()->routeIs('admit_cards.*') ? 'is-active' : '' }}" href="{{ route('admit_cards.index') }}">Admit cards</a>
+        @endif
         @can('management.settings')<a class="{{ request()->routeIs('settings.*') ? 'is-active' : '' }}" href="{{ route('settings.edit') }}">Settings</a>@endcan
         @can('staff.manage')<a class="{{ request()->routeIs('access.*') ? 'is-active' : '' }}" href="{{ route('access.index') }}">Access</a>@endcan
         @can('staff.manage')<a class="{{ request()->routeIs('update.*') ? 'is-active' : '' }}" href="{{ route('update.index') }}">Update</a>@endcan
@@ -84,11 +96,23 @@
     @can('attendance.view')<a class="{{ request()->routeIs('attendance.report') ? 'is-active' : '' }}" href="{{ route('attendance.report') }}">Attendance report</a>@endcan
     @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']))
       <a class="{{ request()->routeIs('attendance.visual') ? 'is-active' : '' }}" href="{{ route('attendance.visual') }}">Visual attendance</a>
+      @if (Route::has('alerts.index'))
+        <a class="{{ request()->routeIs('alerts.*') ? 'is-active' : '' }}" href="{{ route('alerts.index') }}">Alert board</a>
+      @endif
     @endif
     @can('students.view')<a class="{{ request()->routeIs('students.*') ? 'is-active' : '' }}" href="{{ route('students.index') }}">Students</a>@endcan
-    @can('results.marks')<a class="{{ request()->routeIs('results.*') ? 'is-active' : '' }}" href="{{ route('results.index') }}">Results</a>@endcan
+    @can('results.marks')<a class="{{ request()->routeIs('results.*') ? 'is-active' : '' }}" href="{{ route('results.index') }}">Exam &amp; Results</a>@endcan
+    @if (Route::has('routines.index'))
+      <a class="{{ request()->routeIs('routines.*') ? 'is-active' : '' }}" href="{{ route('routines.index') }}">Routines</a>
+    @endif
     @can('teachers.manage')<a class="{{ request()->routeIs('teachers.*') ? 'is-active' : '' }}" href="{{ route('teachers.index') }}">Teachers</a>@endcan
-    @can('fees.invoice')<a class="{{ request()->routeIs('fees.*') ? 'is-active' : '' }}" href="{{ route('fees.index') }}">Fees</a>@endcan
+    @can('fees.invoice')<a class="{{ request()->routeIs('fees.index', 'fees.structure*', 'fees.generate*', 'fees.dues', 'fees.collection') ? 'is-active' : '' }}" href="{{ route('fees.index') }}">Fees</a>@endcan
+    @if (Route::has('fees.approvals') && (auth()->user()?->can('fees.collect') || auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher'])))
+      <a class="{{ request()->routeIs('fees.approvals*') ? 'is-active' : '' }}" href="{{ route('fees.approvals') }}">Approvals</a>
+    @endif
+    @if (Route::has('admit_cards.index'))
+      <a class="{{ request()->routeIs('admit_cards.*') ? 'is-active' : '' }}" href="{{ route('admit_cards.index') }}">Admit cards</a>
+    @endif
     @can('management.settings')<a class="{{ request()->routeIs('settings.*') ? 'is-active' : '' }}" href="{{ route('settings.edit') }}">Settings</a>@endcan
     @can('staff.manage')<a class="{{ request()->routeIs('access.*') ? 'is-active' : '' }}" href="{{ route('access.index') }}">Access control</a>@endcan
     @can('staff.manage')<a class="{{ request()->routeIs('update.*') ? 'is-active' : '' }}" href="{{ route('update.index') }}">Update</a>@endcan

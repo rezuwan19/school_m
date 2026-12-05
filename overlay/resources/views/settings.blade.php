@@ -7,6 +7,7 @@
     <p class="page-head-sub">School identity, late-fee policy, and billing defaults.</p>
   </div>
   <div class="page-actions">
+    <a class="btn sec" href="{{ route('alerts.index') }}">Telegram Alert Board &rarr;</a>
     <a class="btn sec" href="{{ route('students.field_config') }}">Student registration fields by year &rarr;</a>
   </div>
 </div>

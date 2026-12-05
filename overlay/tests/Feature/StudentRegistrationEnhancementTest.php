@@ -149,8 +149,7 @@ class StudentRegistrationEnhancementTest extends TestCase
             'guardian_occupation' => 'Banker',
             'guardian_address' => 'Uttara, Dhaka',
             'documents' => [
-                'guardian_nid_front' => UploadedFile::fake()->create('g_front.pdf', 120, 'application/pdf'),
-                'guardian_nid_back' => UploadedFile::fake()->create('g_back.pdf', 120, 'application/pdf'),
+                'guardian_nid' => UploadedFile::fake()->create('guardian_nid.pdf', 120, 'application/pdf'),
             ],
         ])->assertRedirect();
 
@@ -161,7 +160,7 @@ class StudentRegistrationEnhancementTest extends TestCase
         $this->assertSame('Maternal Cousin', $sOther->guardian_relation_custom);
         $this->assertSame('1978111222333', $sOther->guardian_nid);
         $this->assertSame('01611000444', $sOther->guardian_phone);
-        $this->assertCount(2, $sOther->documents);
+        $this->assertCount(1, $sOther->documents);
     }
 
     /**
@@ -599,5 +598,49 @@ class StudentRegistrationEnhancementTest extends TestCase
         // Teacher cannot view another teacher's scan/history page, only their own
         $this->actingAs($uT1)->get(route('scan.show', $t2->uid))->assertForbidden();
         $this->actingAs($uT1)->get(route('scan.show', $t1->uid))->assertOk()->assertSee('Teacher One');
+    }
+
+    public function test_student_photo_and_document_uploads_enforce_size_and_format_limits(): void
+    {
+        Storage::fake('local');
+        $reg = new PersonRegistry();
+        $student = $reg->admitStudent(
+            [
+                'name' => 'Limit Test Student',
+                'guardian_type' => 'father',
+                'father_name' => 'Father Name',
+                'father_mobile' => '01711111111',
+                'registration_status' => 'draft',
+            ],
+            [
+                'academic_year_id' => $this->year2026->id,
+                'section_id' => $this->section->id,
+                'roll_no' => 99,
+            ]
+        );
+
+        // Unsupported image format (GIF / WEBP) rejected for student_photo
+        $this->actingAs($this->principal)->post(route('students.documents.store', $student->uid), [
+            'doc_type' => 'student_photo',
+            'file' => UploadedFile::fake()->create('avatar.gif', 100, 'image/gif'),
+        ])->assertSessionHasErrors('file');
+
+        // PDF rejected for student_photo (only JPG/JPEG/PNG allowed)
+        $this->actingAs($this->principal)->post(route('students.documents.store', $student->uid), [
+            'doc_type' => 'student_photo',
+            'file' => UploadedFile::fake()->create('photo.pdf', 100, 'application/pdf'),
+        ])->assertSessionHasErrors('file');
+
+        // Oversized (> 5 MB / 5120 KB) image rejected
+        $this->actingAs($this->principal)->post(route('students.documents.store', $student->uid), [
+            'doc_type' => 'student_photo',
+            'file' => UploadedFile::fake()->image('huge.jpg', 100, 100)->size(5121),
+        ])->assertSessionHasErrors('file');
+
+        // Valid PNG within 5 MB accepted
+        $this->actingAs($this->principal)->post(route('students.documents.store', $student->uid), [
+            'doc_type' => 'student_photo',
+            'file' => UploadedFile::fake()->image('valid.png', 200, 200)->size(1024),
+        ])->assertSessionHasNoErrors()->assertRedirect();
     }
 }

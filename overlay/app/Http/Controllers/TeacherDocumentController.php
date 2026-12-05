@@ -62,9 +62,8 @@ class TeacherDocumentController extends Controller
         ]);
 
         $docType = (string) $r->input('doc_type');
-        $mimes = TeacherDocumentService::DOC_TYPES[$docType]['mimes'];
         $r->validate([
-            'file' => ['required', 'file', "mimes:{$mimes}", 'max:5120'],
+            'file' => TeacherDocumentService::validationRulesFor($docType, 'required'),
         ]);
 
         $svc->storeUpload($teacher, $docType, $r->file('file'), $r->user()->id);

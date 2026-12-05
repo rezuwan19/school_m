@@ -17,6 +17,12 @@
   </div>
   <label>Details</label>
   <textarea name="body" rows="3" required style="width:100%"></textarea>
+  <div style="margin-top:.65rem">
+    <label class="check-label">
+      <input type="checkbox" name="send_telegram" value="1" checked>
+      <span>Also publish to School Telegram Group</span>
+    </label>
+  </div>
   <div style="margin-top:.9rem"><button>Publish</button></div>
 </form>
 @endcan
