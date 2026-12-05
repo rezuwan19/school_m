@@ -9,19 +9,49 @@
   <p class="mute" style="margin:.45rem 0 1.25rem">Point the reader at the card's barcode (the reader presses Enter by itself), or type the ID and press Enter.</p>
   <form method="post" action="{{ route('scan.lookup') }}" id="scanForm">
     @csrf
-    <input name="uid" id="uid" class="scan-input" autocomplete="off" autofocus placeholder="S0000123">
-    <div style="margin-top:1rem">
+    <input name="uid" id="uid" class="scan-input" autocomplete="off" placeholder="S0000123">
+    <div style="margin-top:1rem;display:flex;justify-content:center;gap:.55rem;flex-wrap:wrap">
       <button type="submit">Open profile</button>
+      <button type="button" id="scanCameraBtn" class="sec">Camera Scan</button>
     </div>
   </form>
 </div>
+
+@include('partials.camera-scanner', [
+  'panelId' => 'scanCamPanel',
+  'videoId' => 'scanCamVideo',
+  'statusId' => 'scanCamStatus',
+  'errorId' => 'scanCamError',
+  'switchBtnId' => 'scanCamSwitch',
+  'stopBtnId' => 'scanCamStop',
+])
 @endsection
 @push('scripts')
+<script src="{{ asset('js/camera-scanner.js') }}"></script>
 <script>
-const i = document.getElementById('uid');
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('button, a, header')) i.focus();
+window.AmsCameraScanner?.init({
+  startBtnId: 'scanCameraBtn',
+  stopBtnId: 'scanCamStop',
+  switchBtnId: 'scanCamSwitch',
+  panelId: 'scanCamPanel',
+  videoId: 'scanCamVideo',
+  statusId: 'scanCamStatus',
+  errorId: 'scanCamError',
+  inputId: 'uid',
+  formId: 'scanForm',
 });
-window.addEventListener('focus', () => i.focus());
+const i = document.getElementById('uid');
+const isTouchDevice = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+function maybeFocusScan() {
+  if (isTouchDevice) return;
+  const camPanel = document.getElementById('scanCamPanel');
+  if (camPanel && camPanel.style.display !== 'none') return;
+  i.focus();
+}
+if (!isTouchDevice) i.focus();
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('button, a, header, input, label')) maybeFocusScan();
+});
+window.addEventListener('focus', maybeFocusScan);
 </script>
 @endpush

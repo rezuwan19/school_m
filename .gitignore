@@ -1,4 +1,5 @@
 .env
+.termux.env
 src/
 logs/
 *.log

@@ -49,10 +49,10 @@
         @endforeach
       </nav>
       <div class="topbar-user">
-        <span class="user-chip" title="{{ auth()->user()->name }}">
+        <a class="user-chip" href="{{ Route::has('account.edit') ? route('account.edit') : '#' }}" title="My Account & Password" style="text-decoration:none;color:inherit">
           <span class="user-avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</span>
           <span>{{ auth()->user()->name }}</span>
-        </span>
+        </a>
         <form method="post" action="{{ route('logout') }}" class="inline logout-form">@csrf<button class="sec sm">Log out</button></form>
         <button type="button" id="navToggle" class="nav-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -121,7 +121,7 @@
     @endforeach
   </nav>
   <div class="drawer-foot">
-    <span class="mute">{{ auth()->user()->name }}</span>
+    <a class="mute" href="{{ Route::has('account.edit') ? route('account.edit') : '#' }}" style="text-decoration:none">{{ auth()->user()->name }} (Account)</a>
     <form method="post" action="{{ route('logout') }}" class="inline">@csrf<button class="sec sm">Log out</button></form>
   </div>
 </aside>

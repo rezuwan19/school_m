@@ -45,12 +45,24 @@
 <form method="post" action="{{ route('attendance.scan') }}" class="card row" id="kioskScanForm">@csrf
   <div style="flex:4">
     <label for="uid">Barcode / Permanent ID (auto-submits on barcode scan or Enter)</label>
-    <input name="uid" id="uid" class="scan-input" autocomplete="off" autofocus placeholder="Scan Student (S...) or Teacher (T...) card">
+    <input name="uid" id="uid" class="scan-input" autocomplete="off" placeholder="Scan Student (S...) or Teacher (T...) card">
   </div>
-  <div class="fit">
+  <div class="fit" style="display:flex;gap:.45rem;flex-wrap:wrap">
     <button type="submit" style="padding:.92rem 1.4rem">Scan</button>
+    <button type="button" id="kioskCameraBtn" class="sec" style="padding:.92rem 1.1rem">Camera Scan</button>
   </div>
 </form>
+
+@include('partials.camera-scanner', [
+  'panelId' => 'kioskCamPanel',
+  'videoId' => 'kioskCamVideo',
+  'statusId' => 'kioskCamStatus',
+  'errorId' => 'kioskCamError',
+  'switchBtnId' => 'kioskCamSwitch',
+  'stopBtnId' => 'kioskCamStop',
+  'autoReopenId' => 'kioskCamReopen',
+  'showAutoReopen' => true,
+])
 
 {{-- Today's Live Date Summary on Gate Scanner --}}
 <div class="grid">
@@ -100,7 +112,20 @@
 </div>
 @endsection
 @push('scripts')
+<script src="{{ asset('js/camera-scanner.js') }}"></script>
 <script>
+window.AmsCameraScanner?.init({
+  startBtnId: 'kioskCameraBtn',
+  stopBtnId: 'kioskCamStop',
+  switchBtnId: 'kioskCamSwitch',
+  panelId: 'kioskCamPanel',
+  videoId: 'kioskCamVideo',
+  statusId: 'kioskCamStatus',
+  errorId: 'kioskCamError',
+  autoReopenId: 'kioskCamReopen',
+  inputId: 'uid',
+  formId: 'kioskScanForm',
+});
 const scanInput = document.getElementById('uid');
 const scanForm = document.getElementById('kioskScanForm');
 let scanTimer = null;
@@ -126,10 +151,21 @@ scanForm.addEventListener('submit', () => {
   submitted = true;
 });
 
+const isTouchDevice = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+function maybeFocusInput() {
+  if (isTouchDevice) return;
+  const camPanel = document.getElementById('kioskCamPanel');
+  if (camPanel && camPanel.style.display !== 'none') return;
+  scanInput.focus();
+}
+
+if (!isTouchDevice && !sessionStorage.getItem('ams_cam_reopen_kioskScanForm')) {
+  scanInput.focus();
+}
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('button, a, header')) scanInput.focus();
+  if (!e.target.closest('button, a, header, input, label')) maybeFocusInput();
 });
-window.addEventListener('focus', () => scanInput.focus());
+window.addEventListener('focus', maybeFocusInput);
 
 // Subtle multimodal confirmation tone on completed scan
 const banner = document.getElementById('scanResultBanner');

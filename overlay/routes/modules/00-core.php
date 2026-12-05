@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccessController;
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AdmitCardController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\FeeController;
@@ -99,6 +100,10 @@ Route::middleware('can:results.marks')->prefix('results')->group(function () {
 
 Route::get('/admit-cards', [AdmitCardController::class, 'index'])->name('admit_cards.index');
 Route::get('/students/{student:uid}/admit-card/{exam}', [AdmitCardController::class, 'show'])->name('admit_cards.show');
+
+Route::get('/account', [AccountController::class, 'edit'])->name('account.edit');
+Route::post('/account/profile', [AccountController::class, 'updateProfile'])->name('account.profile');
+Route::post('/account/password', [AccountController::class, 'updatePassword'])->name('account.password');
 
 // সেটিংস ও আপডেট
 Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit')->middleware('can:management.settings');
