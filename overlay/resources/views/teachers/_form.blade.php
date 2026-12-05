@@ -32,7 +32,7 @@
     <div class="card-header">
       <div>
         <span class="eyebrow">Account &amp; Role</span>
-        <h2>Teacher Employment &amp; Login Details</h2>
+        <h2>Staff Employment, Role &amp; Login Details</h2>
       </div>
     </div>
     <div class="row">
@@ -56,23 +56,32 @@
       @endif
     </div>
 
+    @php($curRole = old('role', $isEdit ? $teacher->primaryRoleName() : 'teacher'))
     <div class="row" style="margin-top:.5rem">
       <div>
         <label for="t_emp_no">Employee No. *</label>
         <input id="t_emp_no" name="employee_no" value="{{ $val('employee_no') }}" required style="width:100%">
       </div>
-      @if (! $isEdit && $canAppointHead)
+      @if (! $isEdit && isset($roleOptions))
       <div>
-        <label for="t_role">Hierarchy Role</label>
+        <label for="t_role">Staff Role *</label>
         <select id="t_role" name="role" style="width:100%">
-          <option value="teacher" @selected(old('role') === 'teacher')>Teacher (Class / Subject)</option>
-          <option value="head_teacher" @selected(old('role') === 'head_teacher')>Head Teacher (Headmaster)</option>
+          <optgroup label="Teaching Staff">
+            @foreach ($roleOptions['teaching'] as $rKey => $rLabel)
+              <option value="{{ $rKey }}" @selected($curRole === $rKey)>{{ $rLabel }}</option>
+            @endforeach
+          </optgroup>
+          <optgroup label="General / Support Staff">
+            @foreach ($roleOptions['general'] as $rKey => $rLabel)
+              <option value="{{ $rKey }}" @selected($curRole === $rKey)>{{ $rLabel }}</option>
+            @endforeach
+          </optgroup>
         </select>
       </div>
       @endif
       <div>
         <label for="t_designation">Designation</label>
-        <input id="t_designation" name="designation" value="{{ $val('designation') }}" placeholder="e.g. Senior Teacher" style="width:100%">
+        <input id="t_designation" name="designation" value="{{ $val('designation') }}" placeholder="e.g. Assistant Teacher / Peon" style="width:100%">
       </div>
       <div>
         <label for="t_phone">Mobile Number</label>
@@ -82,6 +91,37 @@
         <label for="t_joined">Joined On</label>
         <input id="t_joined" type="date" name="joined_on" value="{{ $val('joined_on') }}" style="width:100%">
       </div>
+    </div>
+
+    {{-- TEACHING SPECIALIST & CLASS TEACHER FIELDS --}}
+    <div id="teachingSpecialistWrap" class="inset-panel" style="margin-top:.85rem;{{ in_array($curRole, ['teacher', 'head_teacher'], true) ? '' : 'display:none' }}">
+      <div style="font-weight:600;margin-bottom:.4rem">Teaching Specialization &amp; Class Teacher Assignment</div>
+      <div class="grid grid-3">
+        <div>
+          <label for="t_primary_subject">Main / Specialist Subject (e.g. Math, English)</label>
+          <select id="t_primary_subject" name="primary_subject_id" style="width:100%">
+            <option value="">-- Select Main Subject --</option>
+            @foreach ($subjects ?? [] as $sub)
+              <option value="{{ $sub->id }}" @selected((int) $val('primary_subject_id', 0) === (int) $sub->id)>{{ $sub->name }}{{ $sub->code ? " ({$sub->code})" : '' }}</option>
+            @endforeach
+          </select>
+        </div>
+        <div>
+          <label for="t_spec_note">Specialist Title / Note (optional)</label>
+          <input id="t_spec_note" name="specialist_note" value="{{ $val('specialist_note') }}" placeholder="e.g. Mathematics Specialist" style="width:100%">
+        </div>
+        <div>
+          <label for="t_class_sec">Dedicated Class Teacher of Section (optional)</label>
+          @php($curHeadSecId = $isEdit ? ($teacher->sectionsHeaded->first()?->id ?? 0) : 0)
+          <select id="t_class_sec" name="class_teacher_section_id" style="width:100%">
+            <option value="">-- Not a Class Teacher / Assign Later --</option>
+            @foreach ($sections ?? [] as $sec)
+              <option value="{{ $sec->id }}" @selected((int) old('class_teacher_section_id', $curHeadSecId) === (int) $sec->id)>{{ $sec->label() }}</option>
+            @endforeach
+          </select>
+        </div>
+      </div>
+      <p class="mute" style="font-size:.78rem;margin-top:.35rem">After saving, you can assign which specific classes take their specialist subject and which classes take any other subject on their profile page.</p>
     </div>
   </div>
 
@@ -283,12 +323,19 @@
 
   <div class="card" style="display:flex;justify-content:flex-end;gap:.55rem">
     <a class="btn sec" href="{{ $isEdit ? route('teachers.show', $teacher->uid) : route('teachers.index') }}">Cancel</a>
-    <button type="submit">{{ $isEdit ? 'Save Teacher Changes' : 'Save' }}</button>
+    <button type="submit">{{ $isEdit ? 'Save Staff Changes' : 'Save Staff' }}</button>
   </div>
 </form>
 
 <script>
 (function () {
+  const roleSelect = document.getElementById('t_role');
+  const teachWrap = document.getElementById('teachingSpecialistWrap');
+  roleSelect?.addEventListener('change', () => {
+    if (teachWrap) {
+      teachWrap.style.display = (roleSelect.value === 'teacher' || roleSelect.value === 'head_teacher') ? '' : 'none';
+    }
+  });
   const sameCheck = document.getElementById('tSameAddressCheck');
   const permWrap = document.getElementById('tPermanentAddressFields');
   function syncSame() {

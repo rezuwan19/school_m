@@ -41,7 +41,7 @@
         <td>
           @forelse ($dayItems as $s)
             <div class="slot">
-              <strong>P{{ $s->period_no }} ({{ $s->start_time }}–{{ $s->end_time }})</strong><br>
+              <strong>P{{ $s->period_no }} ({{ \App\Support\SchoolTime::fmt($s->start_time) }}–{{ \App\Support\SchoolTime::fmt($s->end_time) }})</strong><br>
               {{ $s->displayTitle() }}<br>
               <span style="color:#475569;font-size:.8rem">
                 {{ $viewMode === 'teacher' ? ($s->section?->label() ?? '-') : ($s->teacher?->user?->name ?? '-') }}

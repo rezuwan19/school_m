@@ -1,51 +1,74 @@
 @extends('layout')
-@section('title', 'Teachers')
+@section('title', 'Staff')
 @section('content')
 <div class="page-head">
   <div>
-    <h1>Teachers</h1>
-    <p class="page-head-sub">Organized across Head Teacher (Headmaster), Class Teachers, and Subject Teachers.</p>
+    <h1>Staff Directory</h1>
+    <p class="page-head-sub">Headmaster, Assistant Teachers (Class &amp; Subject Specialists), Accountants, Peons, and all school staff (Principal, Students &amp; Parents excluded).</p>
   </div>
-  <a class="btn" href="{{ route('teachers.create') }}">+ New teacher</a>
+  <a class="btn" href="{{ route('teachers.create') }}">+ New staff</a>
 </div>
 
 <div class="grid">
   <div class="card stat-card">
-    <div class="stat-label">Active teachers</div>
+    <div class="stat-label">Active Staff</div>
     <div class="stat">{{ $counts['active'] }}</div>
   </div>
   <div class="card stat-card">
-    <div class="stat-label">Head Teacher (Headmaster)</div>
+    <div class="stat-label">Headmaster</div>
     <div class="stat">{{ $counts['head'] }}</div>
   </div>
   <div class="card stat-card">
-    <div class="stat-label">Class Teachers</div>
-    <div class="stat">{{ $counts['class'] }}</div>
+    <div class="stat-label">Assistant Teachers</div>
+    <div class="stat">{{ $counts['assistant'] }}</div>
   </div>
   <div class="card stat-card">
-    <div class="stat-label">Subject Teachers ({{ $year?->name ?? 'Current' }})</div>
-    <div class="stat">{{ $counts['subject'] }}</div>
+    <div class="stat-label">General / Support Staff</div>
+    <div class="stat">{{ $counts['general'] }}</div>
   </div>
 </div>
 
+@if ($canManageRoles)
+  <details class="apple-disclosure" style="margin-bottom:1rem">
+    <summary>+ Create a New Staff Role (e.g. Peon, Office Assistant, Librarian, Guard)</summary>
+    <form method="post" action="{{ route('teachers.roles.store') }}" class="row" style="margin-top:.65rem">
+      @csrf
+      <div style="flex:1.2">
+        <label>Role Title *</label>
+        <input name="display_label" required placeholder="e.g. Peon / Librarian / Lab Assistant" style="width:100%">
+      </div>
+      <div style="flex:2">
+        <label>Short Description (optional)</label>
+        <input name="subtitle" placeholder="e.g. Fourth-class support staff" style="width:100%">
+      </div>
+      <div class="fit"><button type="submit" class="sec">Create Role</button></div>
+    </form>
+  </details>
+@endif
+
 <div class="segmented-wrap">
-  <nav class="segmented" data-segmented aria-label="Teacher hierarchy filter">
-    <a class="{{ $group === 'all' ? 'is-active' : '' }}" href="{{ route('teachers.index') }}">All</a>
-    <a class="{{ $group === 'head_teacher' ? 'is-active' : '' }}" href="{{ route('teachers.index', ['group' => 'head_teacher']) }}">Head Teacher</a>
+  <nav class="segmented" data-segmented aria-label="Staff filter">
+    <a class="{{ $group === 'all' ? 'is-active' : '' }}" href="{{ route('teachers.index') }}">All Staff</a>
+    <a class="{{ $group === 'head_teacher' ? 'is-active' : '' }}" href="{{ route('teachers.index', ['group' => 'head_teacher']) }}">Headmaster</a>
+    <a class="{{ $group === 'assistant_teacher' ? 'is-active' : '' }}" href="{{ route('teachers.index', ['group' => 'assistant_teacher']) }}">Assistant Teachers</a>
     <a class="{{ $group === 'class_teacher' ? 'is-active' : '' }}" href="{{ route('teachers.index', ['group' => 'class_teacher']) }}">Class Teachers</a>
-    <a class="{{ $group === 'subject_teacher' ? 'is-active' : '' }}" href="{{ route('teachers.index', ['group' => 'subject_teacher']) }}">Subject Teachers</a>
+    <a class="{{ $group === 'subject_teacher' ? 'is-active' : '' }}" href="{{ route('teachers.index', ['group' => 'subject_teacher']) }}">Subject Assigned</a>
+    <a class="{{ $group === 'general_staff' ? 'is-active' : '' }}" href="{{ route('teachers.index', ['group' => 'general_staff']) }}">Other Staff (Peon / Office)</a>
   </nav>
 </div>
 
 <div class="card">
   <div class="table-wrap">
     <table>
-      <thead><tr><th>ID</th><th>Name</th><th>Hierarchy &amp; Assignments</th><th>Employee no.</th><th>Status</th></tr></thead>
+      <thead><tr><th>ID</th><th>Name</th><th>Role, Specialist &amp; Class Assignments</th><th>Employee no.</th><th>Status</th></tr></thead>
       <tbody>
       @forelse ($teachers as $t)
-        @php($isHead = $t->user?->hasRole('head_teacher'))
+        @php($roleName = $t->primaryRoleName())
+        @php($roleLabel = $roleSvc->roleLabel($roleName))
+        @php($isHead = $roleName === 'head_teacher')
         @php($subs = $subjectMap->get($t->id, collect()))
         @php($photoDoc = $t->photoDocument())
+        @php($specLabel = $t->specialistLabel())
         <tr>
           <td><a class="uid" href="{{ route('teachers.show', $t->uid) }}">{{ $t->uid }}</a></td>
           <td>
@@ -53,7 +76,7 @@
               @if ($photoDoc)
                 <img src="{{ route('teachers.documents.show', [$t->uid, $photoDoc->id]) }}" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover;border:1px solid var(--border)">
               @else
-                <span class="user-avatar" style="width:32px;height:32px;font-size:.78rem">{{ mb_strtoupper(mb_substr($t->user->name ?? 'T', 0, 1)) }}</span>
+                <span class="user-avatar" style="width:32px;height:32px;font-size:.78rem">{{ mb_strtoupper(mb_substr($t->user->name ?? 'S', 0, 1)) }}</span>
               @endif
               <div>
                 <strong>{{ $t->user->name ?? '-' }}</strong>
@@ -63,7 +86,10 @@
           </td>
           <td>
             <div style="display:flex;flex-wrap:wrap;gap:.35rem">
-              @if ($isHead)<span class="tag ok">Head Teacher</span>@endif
+              <span class="tag {{ $isHead ? 'ok' : ($t->isTeachingStaff() ? '' : 'warn') }}">{{ $roleLabel }}</span>
+              @if ($specLabel)
+                <span class="tag ok">Specialist: {{ $specLabel }}</span>
+              @endif
               @if ($t->can_take_all_attendance)<span class="tag ok">All-class attendance</span>@endif
               @foreach ($t->sectionsHeaded as $sec)
                 <span class="tag">Class Teacher: {{ $sec->label() }}</span>
@@ -72,8 +98,6 @@
                 @foreach ($subs->groupBy(fn ($x) => $x->class . '-' . $x->section) as $clsSec => $items)
                   <span class="tag">{{ $clsSec }}: {{ $items->pluck('subject')->implode(', ') }}</span>
                 @endforeach
-              @elseif (! $isHead && $t->sectionsHeaded->isEmpty())
-                <span class="mute">Unassigned</span>
               @endif
             </div>
           </td>
@@ -81,7 +105,7 @@
           <td><span class="tag {{ $t->status === 'active' ? 'ok' : 'bad' }}">{{ $t->status }}</span></td>
         </tr>
       @empty
-        <tr><td colspan="5" class="mute">No teachers yet.</td></tr>
+        <tr><td colspan="5" class="mute">No staff members found in this filter.</td></tr>
       @endforelse
       </tbody>
     </table>

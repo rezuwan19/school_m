@@ -75,7 +75,7 @@
           <tr>
             <td style="border:1px solid #cbd5e1;padding:.35rem .5rem">{{ $er->exam_date->format('Y-m-d') }}</td>
             <td style="border:1px solid #cbd5e1;padding:.35rem .5rem">{{ $er->exam_date->format('D') }}</td>
-            <td style="border:1px solid #cbd5e1;padding:.35rem .5rem">{{ $er->start_time }}–{{ $er->end_time }}</td>
+            <td style="border:1px solid #cbd5e1;padding:.35rem .5rem">{{ \App\Support\SchoolTime::fmt($er->start_time) }}–{{ \App\Support\SchoolTime::fmt($er->end_time) }}</td>
             <td style="border:1px solid #cbd5e1;padding:.35rem .5rem"><strong>{{ $er->displaySubject() }}</strong></td>
             <td style="border:1px solid #cbd5e1;padding:.35rem .5rem">{{ $er->room_no ?: '-' }}</td>
           </tr>

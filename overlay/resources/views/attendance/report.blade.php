@@ -49,8 +49,8 @@
           <td><span class="uid">{{ $r['student']->uid }}</span></td>
           <td><strong>{{ $r['student']->name }}</strong></td>
           <td><span class="tag {{ $r['status'] === 'present' ? 'ok' : (in_array($r['status'], ['late', 'holiday'], true) ? 'warn' : 'bad') }}">{{ $r['status'] }}</span></td>
-          <td class="num">{{ $r['check_in'] ?? '-' }}</td>
-          <td class="num">{{ $r['check_out'] ?? '-' }}</td>
+          <td class="num">{{ \App\Support\SchoolTime::fmt($r['check_in']) }}</td>
+          <td class="num">{{ \App\Support\SchoolTime::fmt($r['check_out']) }}</td>
           @if (! empty($canMarkSection))
             <td style="text-align:right">
               @if (! $r['check_in'])
@@ -90,8 +90,8 @@
           <td><span class="uid">{{ $row['teacher']->uid }}</span></td>
           <td><strong>{{ $row['teacher']->user->name ?? '-' }}</strong></td>
           <td><span class="tag {{ $tStatus === 'present' ? 'ok' : (in_array($tStatus, ['late', 'holiday'], true) ? 'warn' : 'bad') }}">{{ $tStatus }}</span></td>
-          <td class="num">{{ $row['rec']?->check_in_at?->format('H:i') ?? '-' }}</td>
-          <td class="num">{{ $row['rec']?->check_out_at?->format('H:i') ?? '-' }}</td>
+          <td class="num">{{ $row['rec']?->check_in_at ? \App\Support\SchoolTime::fmt($row['rec']->check_in_at) : '-' }}</td>
+          <td class="num">{{ $row['rec']?->check_out_at ? \App\Support\SchoolTime::fmt($row['rec']->check_out_at) : '-' }}</td>
         </tr>
       @endforeach
       </tbody>

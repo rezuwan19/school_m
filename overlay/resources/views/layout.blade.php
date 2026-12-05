@@ -33,7 +33,7 @@
         @if (Route::has('routines.index'))
           <a class="{{ request()->routeIs('routines.*') ? 'is-active' : '' }}" href="{{ route('routines.index') }}">Routines</a>
         @endif
-        @can('teachers.manage')<a class="{{ request()->routeIs('teachers.*') ? 'is-active' : '' }}" href="{{ route('teachers.index') }}">Teachers</a>@endcan
+        @can('teachers.manage')<a class="{{ request()->routeIs('teachers.*') ? 'is-active' : '' }}" href="{{ route('teachers.index') }}">Staff</a>@endcan
         @can('fees.invoice')<a class="{{ request()->routeIs('fees.index', 'fees.structure*', 'fees.generate*', 'fees.dues', 'fees.collection') ? 'is-active' : '' }}" href="{{ route('fees.index') }}">Fees</a>@endcan
         @if (Route::has('fees.approvals') && (auth()->user()?->can('fees.collect') || auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher'])))
           <a class="{{ request()->routeIs('fees.approvals*') ? 'is-active' : '' }}" href="{{ route('fees.approvals') }}">Approvals</a>
@@ -78,7 +78,7 @@
     @yield('content')
   </main>
 
-  <footer class="app-footer">School SMS v{{ trim((string) @file_get_contents(base_path('VERSION'))) }}</footer>
+  <footer class="app-footer">School SMS v{{ trim((string) @file_get_contents(base_path('VERSION'))) }} &middot; {{ \App\Support\SchoolTime::timezone() }} ({{ now()->format('P') }}) &middot; {{ \App\Support\SchoolTime::fmt(now()) }}</footer>
 </div>
 
 <div id="sheetBackdrop" class="sheet-backdrop" data-open="false"></div>
@@ -105,7 +105,7 @@
     @if (Route::has('routines.index'))
       <a class="{{ request()->routeIs('routines.*') ? 'is-active' : '' }}" href="{{ route('routines.index') }}">Routines</a>
     @endif
-    @can('teachers.manage')<a class="{{ request()->routeIs('teachers.*') ? 'is-active' : '' }}" href="{{ route('teachers.index') }}">Teachers</a>@endcan
+    @can('teachers.manage')<a class="{{ request()->routeIs('teachers.*') ? 'is-active' : '' }}" href="{{ route('teachers.index') }}">Staff</a>@endcan
     @can('fees.invoice')<a class="{{ request()->routeIs('fees.index', 'fees.structure*', 'fees.generate*', 'fees.dues', 'fees.collection') ? 'is-active' : '' }}" href="{{ route('fees.index') }}">Fees</a>@endcan
     @if (Route::has('fees.approvals') && (auth()->user()?->can('fees.collect') || auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher'])))
       <a class="{{ request()->routeIs('fees.approvals*') ? 'is-active' : '' }}" href="{{ route('fees.approvals') }}">Approvals</a>

@@ -203,8 +203,8 @@
               <span class="tag bad">Absent</span>
             @endif
           </td>
-          <td class="num">{{ $r['check_in'] ?? '-' }}</td>
-          <td class="num">{{ $r['check_out'] ?? '-' }}</td>
+          <td class="num">{{ \App\Support\SchoolTime::fmt($r['check_in']) }}</td>
+          <td class="num">{{ \App\Support\SchoolTime::fmt($r['check_out']) }}</td>
           <td style="text-align:right">
             @if (! $r['check_in'])
               <form method="post" action="{{ route('attendance.visual.mark') }}" class="inline">@csrf

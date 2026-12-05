@@ -9,6 +9,7 @@ use App\Models\Student;
 use App\Models\Subject;
 use App\Models\Teacher;
 use App\Services\Domain\PersonRegistry;
+use App\Services\Staff\StaffRoleService;
 use App\Services\Teachers\TeacherDocumentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,8 +17,9 @@ use Illuminate\Validation\Rule;
 
 class TeacherController extends Controller
 {
-    public function index(Request $r)
+    public function index(Request $r, StaffRoleService $roleSvc)
     {
+        $roleSvc->ensureDefaultStaffRoles();
         $year = AcademicYear::current();
         $group = $r->string('group')->toString() ?: 'all';
 
@@ -37,17 +39,30 @@ class TeacherController extends Controller
                 ->groupBy('teacher_id');
         }
 
-        $query = Teacher::with(['user.roles', 'sectionsHeaded.schoolClass'])
+        $baseQuery = fn () => Teacher::query()
+            ->whereDoesntHave('user.roles', fn ($rq) => $rq->whereIn('name', StaffRoleService::EXCLUDED_FROM_STAFF));
+
+        $query = $baseQuery()
+            ->with(['user.roles', 'sectionsHeaded.schoolClass', 'primarySubject'])
             ->when($group === 'head_teacher', fn ($q) => $q->whereHas('user.roles', fn ($rq) => $rq->where('name', 'head_teacher')))
+            ->when($group === 'assistant_teacher', fn ($q) => $q->whereHas('user.roles', fn ($rq) => $rq->where('name', 'teacher')))
             ->when($group === 'class_teacher', fn ($q) => $q->whereHas('sectionsHeaded'))
             ->when($group === 'subject_teacher' && $year, fn ($q) => $q->whereIn('id', $subjectMap->keys()->all()))
+            ->when($group === 'general_staff', fn ($q) => $q->where(function ($sq) {
+                $sq->where('staff_category', 'staff')
+                    ->orWhereHas('user.roles', fn ($rq) => $rq->whereNotIn('name', array_merge(StaffRoleService::EXCLUDED_FROM_STAFF, ['head_teacher', 'teacher'])));
+            }))
             ->orderByDesc('id');
 
         $counts = [
-            'active' => Teacher::where('status', 'active')->count(),
-            'head' => Teacher::where('status', 'active')->whereHas('user.roles', fn ($rq) => $rq->where('name', 'head_teacher'))->count(),
-            'class' => Teacher::where('status', 'active')->whereHas('sectionsHeaded')->count(),
-            'subject' => $year ? Teacher::where('status', 'active')->whereIn('id', $subjectMap->keys()->all())->count() : 0,
+            'active' => $baseQuery()->where('status', 'active')->count(),
+            'head' => $baseQuery()->where('status', 'active')->whereHas('user.roles', fn ($rq) => $rq->where('name', 'head_teacher'))->count(),
+            'assistant' => $baseQuery()->where('status', 'active')->whereHas('user.roles', fn ($rq) => $rq->where('name', 'teacher'))->count(),
+            'class' => $baseQuery()->where('status', 'active')->whereHas('sectionsHeaded')->count(),
+            'general' => $baseQuery()->where('status', 'active')->where(function ($sq) {
+                $sq->where('staff_category', 'staff')
+                    ->orWhereHas('user.roles', fn ($rq) => $rq->whereNotIn('name', array_merge(StaffRoleService::EXCLUDED_FROM_STAFF, ['head_teacher', 'teacher'])));
+            })->count(),
         ];
 
         return view('teachers.index', [
@@ -56,29 +71,51 @@ class TeacherController extends Controller
             'group' => $group,
             'counts' => $counts,
             'year' => $year,
+            'roleSvc' => $roleSvc,
+            'canManageRoles' => $r->user()?->hasAnyRole(['super_admin', 'principal']) ?? false,
         ]);
     }
 
-    public function create(Request $r)
+    public function create(Request $r, StaffRoleService $roleSvc)
     {
+        $canAppointHead = $r->user()->hasAnyRole(['super_admin', 'principal']);
+
         return view('teachers.create', [
             'teacher' => null,
-            'canAppointHead' => $r->user()->hasAnyRole(['super_admin', 'principal']),
+            'canAppointHead' => $canAppointHead,
+            'roleOptions' => $roleSvc->staffRoleOptions($canAppointHead),
+            'subjects' => Subject::orderBy('name')->get(),
+            'sections' => Section::with('schoolClass')->get()->sortBy(fn ($s) => [$s->schoolClass->numeric_level, $s->name])->values(),
             'docTypes' => TeacherDocumentService::DOC_TYPES,
             'existingDocs' => collect(),
         ]);
     }
 
-    public function store(Request $r, PersonRegistry $reg, TeacherDocumentService $docSvc)
+    public function store(Request $r, PersonRegistry $reg, TeacherDocumentService $docSvc, StaffRoleService $roleSvc)
     {
         $canAppointHead = $r->user()->hasAnyRole(['super_admin', 'principal']);
-        $v = $r->validate($this->teacherRules(null, true));
+        $v = $r->validate($this->teacherRules(null, true, $roleSvc));
 
-        $role = ($canAppointHead && ($v['role'] ?? 'teacher') === 'head_teacher') ? 'head_teacher' : 'teacher';
-        $designation = $v['designation'] ?? ($role === 'head_teacher' ? 'Head Teacher (Headmaster)' : null);
+        $requestedRole = $v['role'] ?? 'teacher';
+        if ($requestedRole === 'head_teacher' && ! $canAppointHead) {
+            $role = 'teacher';
+        } elseif (in_array($requestedRole, $roleSvc->allowedStaffRoleKeys(), true)) {
+            $role = $requestedRole;
+        } else {
+            $role = 'teacher';
+        }
+
+        $isTeaching = $roleSvc->isTeachingRole($role);
+        $label = $roleSvc->roleLabel($role);
+        $designation = ! empty($v['designation']) ? $v['designation'] : $label;
 
         $teacherData = $this->extractTeacherAttributes($r, $v);
         $teacherData['designation'] = $designation;
+        $teacherData['staff_category'] = $isTeaching ? 'teacher' : 'staff';
+        if (! $isTeaching) {
+            $teacherData['primary_subject_id'] = null;
+            $teacherData['specialist_note'] = null;
+        }
 
         [$user, $t] = $reg->hireTeacher(
             ['name' => $v['name'], 'email' => $v['email'], 'password' => $v['password'], 'phone' => $v['phone'] ?? null],
@@ -87,27 +124,34 @@ class TeacherController extends Controller
         );
         $user->assignRole($role);
 
+        if ($isTeaching && ! empty($v['class_teacher_section_id'])) {
+            Section::whereKey((int) $v['class_teacher_section_id'])->update(['class_teacher_id' => $t->id]);
+        }
+
         $this->syncUploadedDocuments($r, $t, $docSvc);
         AuditLog::record('teacher.created', $t, null, ['uid' => $t->uid, 'role' => $role], $r->user()->id);
 
-        $label = $role === 'head_teacher' ? 'Head Teacher' : 'Teacher';
-
-        return redirect()->route('teachers.show', $t->uid)->with('status', "{$label} added. Permanent ID: {$t->uid}");
+        return redirect()->route('teachers.show', $t->uid)->with('status', "{$label} added to Staff. Permanent ID: {$t->uid}");
     }
 
-    public function edit(Request $r, Teacher $teacher)
+    public function edit(Request $r, Teacher $teacher, StaffRoleService $roleSvc)
     {
+        $canAppointHead = $r->user()->hasAnyRole(['super_admin', 'principal']);
+
         return view('teachers.edit', [
-            'teacher' => $teacher->load('user'),
-            'canAppointHead' => $r->user()->hasAnyRole(['super_admin', 'principal']),
+            'teacher' => $teacher->load(['user.roles', 'sectionsHeaded']),
+            'canAppointHead' => $canAppointHead,
+            'roleOptions' => $roleSvc->staffRoleOptions($canAppointHead),
+            'subjects' => Subject::orderBy('name')->get(),
+            'sections' => Section::with('schoolClass')->get()->sortBy(fn ($s) => [$s->schoolClass->numeric_level, $s->name])->values(),
             'docTypes' => TeacherDocumentService::DOC_TYPES,
             'existingDocs' => $teacher->documents()->get()->keyBy('doc_type'),
         ]);
     }
 
-    public function update(Request $r, Teacher $teacher, TeacherDocumentService $docSvc)
+    public function update(Request $r, Teacher $teacher, TeacherDocumentService $docSvc, StaffRoleService $roleSvc)
     {
-        $v = $r->validate($this->teacherRules($teacher, false));
+        $v = $r->validate($this->teacherRules($teacher, false, $roleSvc));
         $attrs = $this->extractTeacherAttributes($r, $v);
 
         DB::transaction(function () use ($r, $teacher, $v, $attrs, $docSvc) {
@@ -120,6 +164,10 @@ class TeacherController extends Controller
             }
 
             $teacher->update($attrs);
+
+            if ($teacher->isTeachingStaff() && ! empty($v['class_teacher_section_id'])) {
+                Section::whereKey((int) $v['class_teacher_section_id'])->update(['class_teacher_id' => $teacher->id]);
+            }
 
             if (! empty($v['remove_documents']) && is_array($v['remove_documents'])) {
                 foreach ($v['remove_documents'] as $docType) {
@@ -135,10 +183,10 @@ class TeacherController extends Controller
             AuditLog::record('teacher.updated', $teacher, null, ['uid' => $teacher->uid], $r->user()->id);
         });
 
-        return redirect()->route('teachers.show', $teacher->uid)->with('status', 'Teacher information updated.');
+        return redirect()->route('teachers.show', $teacher->uid)->with('status', 'Staff information updated.');
     }
 
-    public function show(Request $r, Teacher $teacher, TeacherDocumentService $docSvc)
+    public function show(Request $r, Teacher $teacher, TeacherDocumentService $docSvc, StaffRoleService $roleSvc)
     {
         $year = AcademicYear::current();
         $assignments = DB::table('class_subject_teacher')->where('teacher_id', $teacher->id)
@@ -171,8 +219,10 @@ class TeacherController extends Controller
 
         $canSensitive = $docSvc->canViewSensitive($r->user());
 
+        $canAppointHead = $r->user()->hasAnyRole(['super_admin', 'principal']);
+
         return view('teachers.show', [
-            'teacher' => $teacher->load(['user.roles', 'documents']),
+            'teacher' => $teacher->load(['user.roles', 'documents', 'primarySubject']),
             'events' => $teacher->events()->get(),
             'assignments' => $assignments,
             'assignedPairs' => $assignedPairs,
@@ -180,23 +230,41 @@ class TeacherController extends Controller
             'year' => $year,
             'sections' => Section::with('schoolClass')->get()->sortBy(fn ($s) => [$s->schoolClass->numeric_level, $s->name])->values(),
             'subjects' => Subject::orderBy('pair_key')->orderBy('code')->orderBy('name')->get(),
-            'canAppointHead' => $r->user()->hasAnyRole(['super_admin', 'principal']),
+            'canAppointHead' => $canAppointHead,
+            'roleSvc' => $roleSvc,
+            'roleOptions' => $roleSvc->staffRoleOptions($canAppointHead),
             'canSensitive' => $canSensitive,
             'docTypes' => TeacherDocumentService::DOC_TYPES,
             'documentsByType' => $teacher->documents->keyBy('doc_type'),
         ]);
     }
 
-    public function setRole(Request $r, Teacher $teacher)
+    public function setRole(Request $r, Teacher $teacher, StaffRoleService $roleSvc)
     {
         abort_unless($r->user()->hasAnyRole(['super_admin', 'principal']), 403);
-        $v = $r->validate(['role' => 'required|in:teacher,head_teacher']);
+        $v = $r->validate(['role' => ['required', Rule::in($roleSvc->allowedStaffRoleKeys())]]);
 
+        $role = $v['role'];
         if ($teacher->user) {
-            $teacher->user->syncRoles([$v['role']]);
+            $teacher->user->syncRoles([$role]);
         }
+        $teacher->update(['staff_category' => $roleSvc->isTeachingRole($role) ? 'teacher' : 'staff']);
 
-        return back()->with('status', $v['role'] === 'head_teacher' ? 'Appointed as Head Teacher (Headmaster).' : 'Updated role to Teacher.');
+        return back()->with('status', 'Updated staff role to ' . $roleSvc->roleLabel($role) . '.');
+    }
+
+    public function storeRole(Request $r, StaffRoleService $roleSvc)
+    {
+        abort_unless($r->user()->hasAnyRole(['super_admin', 'principal']), 403);
+
+        $v = $r->validate([
+            'display_label' => ['required', 'string', 'max:80'],
+            'subtitle' => ['nullable', 'string', 'max:180'],
+        ]);
+
+        $role = $roleSvc->createCustomRole($v['display_label'], $v['subtitle'] ?? null);
+
+        return back()->with('status', "New staff role '{$role->display_label}' created and ready to assign.");
     }
 
     public function setAttendanceScope(Request $r, Teacher $teacher)
@@ -350,7 +418,7 @@ class TeacherController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function teacherRules(?Teacher $existing, bool $isCreate): array
+    private function teacherRules(?Teacher $existing, bool $isCreate, StaffRoleService $roleSvc): array
     {
         return [
             'name' => ['required', 'string', 'max:150'],
@@ -360,7 +428,10 @@ class TeacherController extends Controller
             'designation' => ['nullable', 'string', 'max:100'],
             'phone' => ['nullable', 'string', 'max:20'],
             'joined_on' => ['nullable', 'date'],
-            'role' => ['nullable', 'in:teacher,head_teacher'],
+            'role' => ['nullable', Rule::in($roleSvc->allowedStaffRoleKeys())],
+            'primary_subject_id' => ['nullable', 'exists:subjects,id'],
+            'specialist_note' => ['nullable', 'string', 'max:120'],
+            'class_teacher_section_id' => ['nullable', 'exists:sections,id'],
 
             'name_bn' => ['nullable', 'string', 'max:150'],
             'nid_no' => ['nullable', 'string', 'max:40'],
@@ -417,8 +488,8 @@ class TeacherController extends Controller
             'employee_no', 'designation', 'phone', 'joined_on', 'name_bn',
             'nid_no', 'birth_certificate_no', 'date_of_birth', 'gender',
             'religion', 'blood_group', 'father_name', 'mother_name',
-            'marital_status', 'qualification', 'emergency_contact_name',
-            'emergency_contact_relation', 'emergency_contact_mobile', 'emergency_contact_alt_mobile',
+            'marital_status', 'qualification', 'primary_subject_id', 'specialist_note',
+            'emergency_contact_name', 'emergency_contact_relation', 'emergency_contact_mobile', 'emergency_contact_alt_mobile',
         ];
 
         $out = [];

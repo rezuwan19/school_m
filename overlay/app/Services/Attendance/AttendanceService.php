@@ -10,6 +10,7 @@ use App\Models\Teacher;
 use App\Models\User;
 use App\Services\Identity\UidGenerator;
 use App\Services\Telegram\TelegramAlertService;
+use App\Support\SchoolTime;
 use DateTimeImmutable;
 
 class AttendanceService
@@ -75,7 +76,7 @@ class AttendanceService
             $rec ? ['check_in_at' => $rec->check_in_at->format('Y-m-d H:i:s'), 'check_out_at' => $rec->check_out_at?->format('Y-m-d H:i:s')] : null,
             $now
         );
-        $time = $now->format('H:i');
+        $time = SchoolTime::fmt($now);
 
         switch ($d['action']) {
             case 'check_in':
@@ -93,7 +94,7 @@ class AttendanceService
 
                 return $this->ok('success', 'Check-out ' . $time, $name, $p->uid, $detail, $time, $photoUrl);
             case 'already_present':
-                return $this->ok('warning', 'Already present today', $name, $p->uid, $detail, $rec->check_in_at->format('H:i'), $photoUrl);
+                return $this->ok('warning', 'Already present today', $name, $p->uid, $detail, SchoolTime::fmt($rec->check_in_at), $photoUrl);
             default:
                 return $this->ok('warning', 'Duplicate scan ignored', $name, $p->uid, $detail, $time, $photoUrl);
         }
@@ -154,13 +155,13 @@ class AttendanceService
                 'source' => 'manual',
                 'scanned_by' => $by,
             ]);
-            $this->notifyManualEvent($personType, $personId, 'check_in', substr($stamp, 11, 5));
+            $this->notifyManualEvent($personType, $personId, 'check_in', SchoolTime::fmt(substr($stamp, 11, 5)));
 
             return 'Marked present.';
         }
 
         if (! $rec->check_out_at) {
-            $outTime = $now->format('H:i');
+            $outTime = SchoolTime::fmt($now);
             $rec->update(['check_out_at' => $now->format('Y-m-d H:i:s')]);
             $this->notifyManualEvent($personType, $personId, 'check_out', $outTime);
 

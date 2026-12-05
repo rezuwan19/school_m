@@ -11,6 +11,7 @@ use App\Models\Student;
 use App\Models\Teacher;
 use App\Services\Attendance\AttendanceService;
 use App\Services\Attendance\HolidayCalendar;
+use App\Support\SchoolTime;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -34,8 +35,8 @@ class AttendanceController extends Controller
                     'detail' => $e ? $e->label() . ' · ' . $e->academicYear->name : '-',
                     'photo_url' => $photoDoc ? route('students.documents.show', [$p->uid, $photoDoc->id]) : null,
                     'status' => $a->status,
-                    'in' => $a->check_in_at->format('H:i'),
-                    'out' => $a->check_out_at?->format('H:i'),
+                    'in' => SchoolTime::fmt($a->check_in_at),
+                    'out' => $a->check_out_at ? SchoolTime::fmt($a->check_out_at) : null,
                     'type' => $a->person_type,
                 ];
             }
@@ -49,8 +50,8 @@ class AttendanceController extends Controller
                 'detail' => $p->designation ?? 'Teacher',
                 'photo_url' => $photoDoc ? route('teachers.documents.show', [$p->uid, $photoDoc->id]) : null,
                 'status' => $a->status,
-                'in' => $a->check_in_at->format('H:i'),
-                'out' => $a->check_out_at?->format('H:i'),
+                'in' => SchoolTime::fmt($a->check_in_at),
+                'out' => $a->check_out_at ? SchoolTime::fmt($a->check_out_at) : null,
                 'type' => $a->person_type,
             ];
         });
@@ -201,8 +202,8 @@ class AttendanceController extends Controller
                 'is_head' => (bool) ($t->user?->hasRole('head_teacher') ?? false),
                 'status' => $status,
                 'is_present' => in_array($status, ['present', 'late'], true),
-                'check_in' => $rec?->check_in_at?->format('H:i'),
-                'check_out' => $rec?->check_out_at?->format('H:i'),
+                'check_in' => $rec?->check_in_at ? SchoolTime::fmt($rec->check_in_at) : null,
+                'check_out' => $rec?->check_out_at ? SchoolTime::fmt($rec->check_out_at) : null,
                 'source' => $rec?->source,
             ];
         });

@@ -11,6 +11,7 @@ use App\Models\Setting;
 use App\Models\Student;
 use App\Models\Teacher;
 use App\Services\Attendance\HolidayCalendar;
+use App\Support\SchoolTime;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -171,7 +172,7 @@ class TelegramAlertService
                 $teacherPresentList[] = [
                     'name' => $tName,
                     'uid' => $t->uid,
-                    'time' => $rec->check_in_at?->format('H:i') ?? '-',
+                    'time' => $rec->check_in_at ? SchoolTime::fmt($rec->check_in_at) : '-',
                     'status' => $rec->status,
                 ];
             } else {
@@ -349,7 +350,7 @@ class TelegramAlertService
 
         return $this->sendMessage(
             $chatIds,
-            "✅ <b>{$school}</b> — Telegram test successful for <b>{$label}</b> (" . now()->format('Y-m-d H:i') . ")."
+            "✅ <b>{$school}</b> — Telegram test successful for <b>{$label}</b> (" . now()->format('Y-m-d') . ' ' . SchoolTime::fmt(now()) . ")."
         );
     }
 

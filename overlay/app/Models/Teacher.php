@@ -31,6 +31,43 @@ class Teacher extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function primarySubject()
+    {
+        return $this->belongsTo(Subject::class, 'primary_subject_id');
+    }
+
+    public function isTeachingStaff(): bool
+    {
+        if ($this->relationLoaded('user') && $this->user) {
+            if ($this->user->hasAnyRole(['head_teacher', 'teacher'])) {
+                return true;
+            }
+            if ($this->user->roles->isNotEmpty()) {
+                return false;
+            }
+        }
+
+        return ($this->staff_category ?? 'teacher') === 'teacher';
+    }
+
+    public function primaryRoleName(): string
+    {
+        $role = $this->user?->roles?->first()?->name;
+
+        return $role ?: (($this->staff_category ?? 'teacher') === 'teacher' ? 'teacher' : 'peon');
+    }
+
+    public function specialistLabel(): ?string
+    {
+        if ($this->primarySubject) {
+            return $this->specialist_note
+                ? "{$this->primarySubject->name} ({$this->specialist_note})"
+                : $this->primarySubject->name;
+        }
+
+        return $this->specialist_note ?: null;
+    }
+
     public function sectionsHeaded()
     {
         return $this->hasMany(Section::class, 'class_teacher_id');

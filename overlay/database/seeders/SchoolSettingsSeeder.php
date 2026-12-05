@@ -12,6 +12,8 @@ class SchoolSettingsSeeder extends Seeder
     {
         $defaults = [
             'school.name' => 'Demo High School',
+            'school.timezone' => 'Asia/Dhaka',
+            'school.time_format' => '12h',
             'attendance.start_time' => '08:00', 'attendance.late_after_minutes' => '10',
             'attendance.checkout_after' => '12:00', 'attendance.min_gap_seconds' => '60',
             'attendance.weekly_holidays' => 'fri',

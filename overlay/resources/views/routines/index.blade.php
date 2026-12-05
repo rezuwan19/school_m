@@ -169,7 +169,7 @@
             @foreach ($dayItems as $slot)
               <div style="border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:.55rem .75rem;min-width:190px;flex:1;max-width:280px">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:.4rem">
-                  <span class="tag {{ $slot->slot_type === 'break' ? 'warn' : 'ok' }}" style="font-size:.72rem">P{{ $slot->period_no }} · {{ $slot->start_time }}–{{ $slot->end_time }}</span>
+                  <span class="tag {{ $slot->slot_type === 'break' ? 'warn' : 'ok' }}" style="font-size:.72rem">P{{ $slot->period_no }} · {{ \App\Support\SchoolTime::fmt($slot->start_time) }}–{{ \App\Support\SchoolTime::fmt($slot->end_time) }}</span>
                   @if ($canManage)
                     <form method="post" action="{{ route('routines.class.destroy', $slot->id) }}" class="inline">
                       @csrf @method('DELETE')
@@ -298,7 +298,7 @@
             <tr>
               <td class="num"><strong>{{ $es->exam_date->format('Y-m-d') }}</strong></td>
               <td>{{ $es->exam_date->format('l') }}</td>
-              <td class="num">{{ $es->start_time }} – {{ $es->end_time }}</td>
+              <td class="num">{{ \App\Support\SchoolTime::fmt($es->start_time) }} – {{ \App\Support\SchoolTime::fmt($es->end_time) }}</td>
               <td><strong>{{ $es->displaySubject() }}</strong></td>
               <td>{{ $es->room_no ?: '-' }}</td>
               <td class="mute">{{ $es->instructions ?: '-' }}</td>

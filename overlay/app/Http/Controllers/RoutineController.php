@@ -13,6 +13,7 @@ use App\Models\Setting;
 use App\Models\Subject;
 use App\Models\Teacher;
 use App\Services\Attendance\HolidayCalendar;
+use App\Support\SchoolTime;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -140,7 +141,7 @@ class RoutineController extends Controller
                 $secLabel = $clash->section?->label() ?? 'another section';
 
                 return back()->withInput()->withErrors([
-                    'teacher_id' => "Teacher is already scheduled in {$secLabel} ({$clash->start_time}–{$clash->end_time}) on " . HolidayCalendar::WEEKDAYS[$v['day_of_week']] . '.',
+                    'teacher_id' => "Teacher is already scheduled in {$secLabel} (" . SchoolTime::fmt($clash->start_time) . '–' . SchoolTime::fmt($clash->end_time) . ') on ' . HolidayCalendar::WEEKDAYS[$v['day_of_week']] . '.',
                 ]);
             }
         }

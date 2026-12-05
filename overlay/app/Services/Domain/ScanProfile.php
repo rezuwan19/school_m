@@ -117,7 +117,7 @@ class ScanProfile
                 ->where('attendance_date', '>=', $month . '-01')->orderByDesc('attendance_date')->get();
             $d['attendance'] = [
                 'month' => $month, 'present' => $recs->where('status', 'present')->count(), 'late' => $recs->where('status', 'late')->count(),
-                'recent' => $recs->take(7)->map(fn ($r) => ['date' => $r->attendance_date->toDateString(), 'status' => $r->status, 'in' => $r->check_in_at->format('H:i')])->values()->all(),
+                'recent' => $recs->take(7)->map(fn ($r) => ['date' => $r->attendance_date->toDateString(), 'status' => $r->status, 'in' => \App\Support\SchoolTime::fmt($r->check_in_at)])->values()->all(),
             ];
         }
         if ($has('results')) {

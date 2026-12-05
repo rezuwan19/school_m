@@ -47,8 +47,8 @@
       <a class="btn sec sm" href="{{ route('students.create') }}">+ New admission</a>
     @endcan
     @can('teachers.manage')
-      <a class="btn sec sm" href="{{ route('teachers.index') }}">Teachers hierarchy</a>
-      <a class="btn sec sm" href="{{ route('teachers.create') }}">+ New teacher</a>
+      <a class="btn sec sm" href="{{ route('teachers.index') }}">Staff directory</a>
+      <a class="btn sec sm" href="{{ route('teachers.create') }}">+ New staff</a>
     @endcan
     @can('staff.manage')
       <a class="btn sec sm" href="{{ route('access.index') }}">Access control</a>
@@ -127,7 +127,7 @@
           <td><strong>{{ $p->invoice?->enrollment?->student?->name ?? '-' }}</strong></td>
           <td>{{ $p->invoice?->title ?? '-' }}</td>
           <td>{{ $p->receiver?->name ?? '-' }}</td>
-          <td class="num">{{ $p->paid_at->format('H:i') }}</td>
+          <td class="num">{{ \App\Support\SchoolTime::fmt($p->paid_at) }}</td>
           <td class="num"><strong>৳ {{ number_format($p->amount, 2) }}</strong></td>
         </tr>
       @empty

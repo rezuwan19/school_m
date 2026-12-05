@@ -34,7 +34,7 @@
       <tr>
         <td>{{ $s->exam_date->format('Y-m-d') }}</td>
         <td>{{ $s->exam_date->format('l') }}</td>
-        <td>{{ $s->start_time }} – {{ $s->end_time }}</td>
+        <td>{{ \App\Support\SchoolTime::fmt($s->start_time) }} – {{ \App\Support\SchoolTime::fmt($s->end_time) }}</td>
         <td><strong>{{ $s->displaySubject() }}</strong></td>
         <td>{{ $s->room_no ?: '-' }}</td>
         <td>{{ $s->instructions ?: '-' }}</td>

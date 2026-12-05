@@ -1,9 +1,13 @@
 @extends('layout')
-@section('title', $teacher->user->name ?? 'Teacher')
+@section('title', $teacher->user->name ?? 'Staff')
 @section('content')
-<a class="back-link" href="{{ route('teachers.index') }}">&larr; Teachers</a>
+<a class="back-link" href="{{ route('teachers.index') }}">&larr; Staff Directory</a>
 
-@php($isHead = $teacher->user?->hasRole('head_teacher'))
+@php($curRoleName = $teacher->primaryRoleName())
+@php($curRoleLabel = $roleSvc->roleLabel($curRoleName))
+@php($isHead = $curRoleName === 'head_teacher')
+@php($isTeaching = $teacher->isTeachingStaff())
+@php($specLabel = $teacher->specialistLabel())
 @php($photoDoc = $documentsByType->get('teacher_photo'))
 
 <div class="card">
@@ -19,8 +23,9 @@
         <h1 style="margin:.35rem 0 .25rem">{{ $teacher->user->name ?? '-' }} @if ($teacher->name_bn)<small class="mute" style="font-weight:500">({{ $teacher->name_bn }})</small>@endif</h1>
         <div style="display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.35rem">
           <span class="tag {{ $teacher->status === 'active' ? 'ok' : 'bad' }}">{{ $teacher->status }}</span>
-          @if ($isHead)<span class="tag ok">Head Teacher (Headmaster)</span>@endif
-          <span class="tag">{{ $teacher->designation ?? 'Teacher' }}</span>
+          <span class="tag {{ $isHead ? 'ok' : ($isTeaching ? '' : 'warn') }}">{{ $curRoleLabel }}</span>
+          @if ($specLabel)<span class="tag ok">Specialist: {{ $specLabel }}</span>@endif
+          @if ($teacher->designation && $teacher->designation !== $curRoleLabel)<span class="tag">{{ $teacher->designation }}</span>@endif
           @if ($teacher->blood_group)<span class="tag num">{{ $teacher->blood_group }}</span>@endif
           @if ($teacher->religion)<span class="tag">{{ $teacher->religion }}</span>@endif
         </div>
@@ -40,17 +45,25 @@
     <div class="divider"></div>
     <form method="post" action="{{ route('teachers.role', $teacher->uid) }}" class="row">@csrf
       <div>
-        <label>Position in school hierarchy</label>
+        <label>Staff Role / Position</label>
         <select name="role" style="width:100%">
-          <option value="teacher" @selected(! $isHead)>Teacher (Class / Subject)</option>
-          <option value="head_teacher" @selected($isHead)>Head Teacher (Headmaster)</option>
+          <optgroup label="Teaching Staff">
+            @foreach ($roleOptions['teaching'] as $rKey => $rLabel)
+              <option value="{{ $rKey }}" @selected($curRoleName === $rKey)>{{ $rLabel }}</option>
+            @endforeach
+          </optgroup>
+          <optgroup label="General / Support Staff">
+            @foreach ($roleOptions['general'] as $rKey => $rLabel)
+              <option value="{{ $rKey }}" @selected($curRoleName === $rKey)>{{ $rLabel }}</option>
+            @endforeach
+          </optgroup>
         </select>
       </div>
-      <div class="fit"><button class="sec">Update position</button></div>
+      <div class="fit"><button class="sec">Update role</button></div>
     </form>
   @endif
 
-  @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']) && ! $isHead)
+  @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']) && $isTeaching && ! $isHead)
     <div class="divider"></div>
     <form method="post" action="{{ route('teachers.attendance_scope', $teacher->uid) }}" class="row" style="align-items:center">@csrf
       <div>
@@ -179,13 +192,15 @@
   @endif
 </div>
 
+@if ($isTeaching)
 <div class="card">
-  <h2>Class head (Class Teacher)</h2>
+  <h2>Dedicated Class Teacher Assignment</h2>
+  <p class="mute" style="margin-bottom:.55rem">Each class/section has one designated Class Teacher.</p>
   <div style="display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.75rem">
-    @forelse ($headed as $s)<span class="tag">{{ $s->label() }}</span>@empty<span class="mute">Not the head of any class</span>@endforelse
+    @forelse ($headed as $s)<span class="tag ok">Class Teacher: {{ $s->label() }}</span>@empty<span class="mute">Not assigned as Class Teacher of any section</span>@endforelse
   </div>
   <form method="post" action="{{ route('teachers.head', $teacher->uid) }}" class="row">@csrf
-    <div><label>Make class head of this section</label><select name="section_id" style="width:100%">@foreach ($sections as $s)<option value="{{ $s->id }}">{{ $s->label() }}</option>@endforeach</select></div>
+    <div><label>Assign as Class Teacher of section</label><select name="section_id" style="width:100%">@foreach ($sections as $s)<option value="{{ $s->id }}">{{ $s->label() }}</option>@endforeach</select></div>
     <div class="fit"><button class="sec">Assign</button></div>
   </form>
 </div>
@@ -193,8 +208,14 @@
 <div class="card">
   <div class="card-header">
     <div>
-      <h2>Subject teacher assignments ({{ $year?->name }})</h2>
-      <p class="mute" style="margin-top:.15rem">Assign multiple classes and subjects—for example Class 6, 7, 8 Bangla and Class 9, 10 English (1st &amp; 2nd Paper).</p>
+      <h2>Class-wise Subject Assignments ({{ $year?->name }})</h2>
+      <p class="mute" style="margin-top:.15rem">
+        @if ($specLabel)
+          Specialist Subject: <strong>{{ $specLabel }}</strong> (pre-selected below for main classes — add a second group for any class where they teach a different subject).
+        @else
+          Select which classes take their main subject, and add another group if they teach a different subject in specific classes.
+        @endif
+      </p>
     </div>
     <span class="tag num">{{ $assignments->count() }} total</span>
   </div>
@@ -254,7 +275,7 @@
           <div style="display:flex;flex-wrap:wrap;gap:.35rem .85rem">
             @foreach ($subjects as $sub)
               <label class="check-label">
-                <input type="checkbox" data-field="subject_ids" name="groups[0][subject_ids][]" value="{{ $sub->id }}">
+                <input type="checkbox" data-field="subject_ids" name="groups[0][subject_ids][]" value="{{ $sub->id }}" @checked((int) $teacher->primary_subject_id === (int) $sub->id)>
                 <span>
                   {{ $sub->name }}
                   @if ($sub->code)<small class="mute num">({{ $sub->code }})</small>@endif
@@ -302,6 +323,7 @@
     </form>
   </details>
 </div>
+@endif
 
 <div class="card">
   <h2>History</h2>

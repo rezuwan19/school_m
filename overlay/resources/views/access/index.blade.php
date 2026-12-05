@@ -1,10 +1,10 @@
 @extends('layout')
-@section('title', 'Access Control')
+@section('title', 'Access Control & Roles')
 @section('content')
 <div class="page-head">
   <div>
-    <h1>Access Control</h1>
-    <p class="page-head-sub">1st Admin (Super Admin) governs which capabilities are allowed for the 2nd Admin (Principal) and school staff.</p>
+    <h1>Access Control &amp; Role Creator</h1>
+    <p class="page-head-sub">1st Admin (Super Admin) manages Principal accounts (separate from Staff), creates custom Staff roles (e.g. Peon, Librarian, Guard), and sets permissions.</p>
   </div>
   <span class="tag ok">Super Admin Only</span>
 </div>
@@ -13,10 +13,57 @@
   <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.6rem">
     <div>
       <strong>1st Admin · Super Admin (Software Provider)</strong>
-      <div class="mute">Full platform access including System Updates and Role Access Control (locked).</div>
+      <div class="mute">Full platform access including System Updates, Principal Creator, and Role Access Control (locked).</div>
     </div>
     <span class="tag ok">Full Access</span>
   </div>
+</div>
+
+{{-- SEPARATE PRINCIPAL CREATOR (EXCLUDED FROM STAFF LIST) --}}
+<div class="card">
+  <div class="card-header">
+    <div>
+      <span class="eyebrow">Separate Leadership Role</span>
+      <h2>Principal Accounts (2nd Admin)</h2>
+      <p class="mute" style="margin-top:.15rem">Principal accounts are managed separately here and do NOT appear inside the Staff directory.</p>
+    </div>
+    <span class="tag num">{{ $principals->count() }} Principal(s)</span>
+  </div>
+
+  @if ($principals->isNotEmpty())
+    <div style="display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.85rem">
+      @foreach ($principals as $pr)
+        <span class="tag ok">{{ $pr->name }} ({{ $pr->email }})</span>
+      @endforeach
+    </div>
+  @endif
+
+  <form method="post" action="{{ route('access.principals.store') }}" class="row">
+    @csrf
+    <div><label>Principal Name *</label><input name="name" required placeholder="e.g. Principal Sir" style="width:100%"></div>
+    <div><label>Email *</label><input type="email" name="email" required placeholder="principal@school.edu" style="width:100%"></div>
+    <div><label>Mobile</label><input name="phone" placeholder="01XXXXXXXXX" style="width:100%"></div>
+    <div><label>Password * (8+ chars)</label><input type="password" name="password" required style="width:100%"></div>
+    <div class="fit"><button type="submit">+ Create Principal</button></div>
+  </form>
+</div>
+
+{{-- CUSTOM STAFF ROLE CREATOR --}}
+<div class="card">
+  <div class="card-header">
+    <div>
+      <span class="eyebrow">Role Creator</span>
+      <h2>Create Custom Staff Role</h2>
+      <p class="mute" style="margin-top:.15rem">Add any school staff role (e.g. Peon, Office Assistant, Librarian, Lab Assistant, Security Guard). You can set its permissions below once created.</p>
+    </div>
+  </div>
+
+  <form method="post" action="{{ route('access.roles.store') }}" class="row">
+    @csrf
+    <div style="flex:1.2"><label>Role Name *</label><input name="display_label" required placeholder="e.g. Office Assistant or Librarian" style="width:100%"></div>
+    <div style="flex:2"><label>Description (optional)</label><input name="subtitle" placeholder="e.g. Handles front desk and library books" style="width:100%"></div>
+    <div class="fit"><button type="submit" class="sec">+ Create Role</button></div>
+  </form>
 </div>
 
 <form method="post" action="{{ route('access.update') }}">

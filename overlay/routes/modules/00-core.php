@@ -45,6 +45,7 @@ Route::middleware('can:teachers.manage')->group(function () {
     Route::get('/teachers', [TeacherController::class, 'index'])->name('teachers.index');
     Route::get('/teachers/create', [TeacherController::class, 'create'])->name('teachers.create');
     Route::post('/teachers', [TeacherController::class, 'store'])->name('teachers.store');
+    Route::post('/teachers/roles', [TeacherController::class, 'storeRole'])->name('teachers.roles.store');
     Route::post('/teachers/subjects', [TeacherController::class, 'storeSubject'])->name('teachers.subjects.store');
     Route::get('/teachers/{teacher:uid}', [TeacherController::class, 'show'])->name('teachers.show');
     Route::get('/teachers/{teacher:uid}/edit', [TeacherController::class, 'edit'])->name('teachers.edit');
@@ -109,6 +110,8 @@ Route::post('/alerts/test', [TelegramAlertController::class, 'sendTest'])->name(
 Route::middleware('can:staff.manage')->group(function () {
     Route::get('/access', [AccessController::class, 'index'])->name('access.index');
     Route::post('/access', [AccessController::class, 'update'])->name('access.update');
+    Route::post('/access/roles', [AccessController::class, 'storeRole'])->name('access.roles.store');
+    Route::post('/access/principals', [AccessController::class, 'storePrincipal'])->name('access.principals.store');
     Route::get('/update', [UpdateController::class, 'index'])->name('update.index');
     Route::post('/update', [UpdateController::class, 'upload'])->name('update.upload');
     Route::get('/update/finish', [UpdateController::class, 'finish'])->name('update.finish');
