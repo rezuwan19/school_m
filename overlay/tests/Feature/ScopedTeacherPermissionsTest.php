@@ -61,15 +61,15 @@ class ScopedTeacherPermissionsTest extends TestCase
 
         $hm = $this->user('head_teacher', 'hm@x.test');
 
-        // Own class student: succeeds
-        $this->actingAs($uHead)->post(route('attendance.scan'), ['uid' => $s10->uid])->assertRedirect(route('attendance.kiosk'));
-        $this->assertDatabaseHas('attendances', ['person_type' => 'student', 'person_id' => $s10->id]);
+        // Regular teachers cannot use /attendance/scan barcode kiosk unless selected by Super Admin
+        $this->actingAs($uHead)->post(route('attendance.scan'), ['uid' => $s10->uid])->assertForbidden();
 
-        // Other class student: blocked
-        $rOtherClass = $this->actingAs($uHead)->post(route('attendance.scan'), ['uid' => $s9->uid]);
-        $rOtherClass->assertRedirect(route('attendance.kiosk'));
-        $this->assertFalse(session('scan')['ok']);
-        $this->assertDatabaseMissing('attendances', ['person_type' => 'student', 'person_id' => $s9->id]);
+        // Class Teacher CAN mark their own class student manually via Attendance Report
+        $this->actingAs($uHead)->post(route('attendance.student_mark'), [
+            'student_id' => $s10->id,
+            'date' => today()->toDateString(),
+        ])->assertRedirect();
+        $this->assertDatabaseHas('attendances', ['person_type' => 'student', 'person_id' => $s10->id]);
 
         // Manual report mark on other class: 403
         $this->actingAs($uHead)->post(route('attendance.student_mark'), [
@@ -77,22 +77,16 @@ class ScopedTeacherPermissionsTest extends TestCase
             'date' => today()->toDateString(),
         ])->assertForbidden();
 
-        // Teacher scanning another teacher: ALWAYS blocked
-        $this->actingAs($uHead)->post(route('attendance.scan'), ['uid' => $tOther->uid]);
-        $this->assertFalse(session('scan')['ok']);
-        $this->assertDatabaseMissing('attendances', ['person_type' => 'teacher', 'person_id' => $tOther->id]);
-
-        // Headmaster grants delegation to uHead -> now uHead CAN scan s9, still CANNOT scan tOther
+        // Headmaster grants class attendance delegation to uHead -> now uHead CAN manually mark s9, still CANNOT access /attendance/scan
         $this->actingAs($hm)->post(route('teachers.attendance_scope', $tHead->uid), ['can_take_all_attendance' => 1])->assertSessionHas('status');
-        $this->actingAs($uHead->fresh())->post(route('attendance.scan'), ['uid' => $s9->uid]);
-        $this->assertTrue(session('scan')['ok']);
+        $this->actingAs($uHead->fresh())->post(route('attendance.student_mark'), [
+            'student_id' => $s9->id,
+            'date' => today()->toDateString(),
+        ])->assertRedirect();
         $this->assertDatabaseHas('attendances', ['person_type' => 'student', 'person_id' => $s9->id]);
+        $this->actingAs($uHead->fresh())->post(route('attendance.scan'), ['uid' => $tOther->uid])->assertForbidden();
 
-        $this->actingAs($uHead->fresh())->post(route('attendance.scan'), ['uid' => $tOther->uid]);
-        $this->assertFalse(session('scan')['ok']);
-        $this->assertDatabaseMissing('attendances', ['person_type' => 'teacher', 'person_id' => $tOther->id]);
-
-        // Scanner account can scan both teachers and students
+        // Dedicated Scanner account can scan both teachers and students
         $scanner = $this->user('attendance_scanner', 'scan@x.test');
         $this->actingAs($scanner)->post(route('attendance.scan'), ['uid' => $tOther->uid]);
         $this->assertTrue(session('scan')['ok']);

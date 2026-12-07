@@ -171,4 +171,20 @@ class StaffRolesAndSpecialistTest extends TestCase
         $this->assertStringContainsString('Class 8 - A', $profileHtml);
         $this->assertStringContainsString('English', $profileHtml);
     }
+
+    public function test_super_admin_can_create_another_super_admin_and_toggle_leadership_accounts(): void
+    {
+        $this->actingAs($this->superAdmin)->post(route('access.super_admins.store'), [
+            'name' => 'Co Super Admin',
+            'email' => 'sa2@school.test',
+            'password' => 'Secret123!',
+        ])->assertRedirect();
+
+        $sa2 = User::where('email', 'sa2@school.test')->firstOrFail();
+        $this->assertTrue($sa2->hasRole('super_admin'));
+        $this->assertTrue((bool) $sa2->is_active);
+
+        $this->actingAs($this->superAdmin)->post(route('access.users.toggle', $sa2->id))->assertRedirect();
+        $this->assertFalse((bool) $sa2->fresh()->is_active);
+    }
 }

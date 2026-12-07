@@ -121,6 +121,7 @@ class AttendanceService
         foreach ($enrollments as $e) {
             $r = $records->get($e->student_id);
             $rows[] = [
+                'rec' => $r,
                 'enrollment' => $e, 'student' => $e->student, 'status' => $r ? $r->status : $fallbackStatus,
                 'check_in' => $r?->check_in_at?->format('H:i'), 'check_out' => $r?->check_out_at?->format('H:i'),
             ];
@@ -194,13 +195,30 @@ class AttendanceService
     }
 
     /**
-     * সুপার অ্যাডমিন, প্রিন্সিপাল, হেডমাস্টার ও ডেডিকেটেড স্ক্যানার সবার অ্যাটেনডেন্স নিতে পারেন।
-     * সাধারণ টিচার: অন্য কোনো টিচারের অ্যাটেনডেন্স কখনোই নিতে পারবেন না; শিক্ষার্থীর ক্ষেত্রে
-     * শুধু নিজের ক্লাস-টিচার সেকশনের (অথবা প্রিন্সিপাল/হেডমাস্টার কর্তৃক অনুমতিপ্রাপ্ত হলে) নিতে পারবেন।
+     * বারকোড অ্যাটেনডেন্স স্ক্যানার অনুমোদন:
+     * ১) সুপার অ্যাডমিন ও ডেডিকেটেড গেট স্ক্যানার (attendance_scanner) সবার অ্যাটেনডেন্স স্ক্যান করতে পারবেন।
+     * ২) সুপার অ্যাডমিন যদি নির্দিষ্ট কোনো ইউজারকে সরাসরি attendance.scan পারমিশন দিয়ে স্ক্যানার হিসেবে নির্বাচিত করেন,
+     *    তিনি গেটে স্ক্যান করতে পারবেন — তবে নিজের আইডি নিজে স্ক্যান করতে পারবেন না।
+     * ৩) প্রিন্সিপাল ও হেডমাস্টার ম্যানুয়াল/ভিজ্যুয়াল অ্যাটেনডেন্স ও রিপোর্ট পরিচালনা করতে পারেন।
+     * ৪) সাধারণ শিক্ষক কখনোই অন্য শিক্ষকের অ্যাটেনডেন্স নিতে পারবেন না; ম্যানুয়াল ক্লাস রিপোর্টে কেবল নিজের ক্লাস-টিচার সেকশনের
+     *    শিক্ষার্থীদের উপস্থিতি দিতে পারবেন।
      */
     public function authorizationError(User $actor, string $targetType, Student|Teacher $target): ?string
     {
-        if ($actor->hasAnyRole(['super_admin', 'principal', 'head_teacher', 'attendance_scanner'])) {
+        if ($actor->hasAnyRole(['super_admin', 'attendance_scanner'])) {
+            return null;
+        }
+
+        // Super Admin–selected individual scanner operator
+        if ($actor->hasDirectPermission('attendance.scan')) {
+            if ($targetType === 'teacher' && (int) $target->user_id === (int) $actor->id) {
+                return 'You cannot scan your own attendance ID.';
+            }
+
+            return null;
+        }
+
+        if ($actor->hasAnyRole(['principal', 'head_teacher'])) {
             return null;
         }
 

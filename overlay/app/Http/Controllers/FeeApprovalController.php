@@ -7,9 +7,11 @@ use App\Models\AuditLog;
 use App\Models\Exam;
 use App\Models\OpeningDueRequest;
 use App\Models\Student;
+use App\Models\TeacherProfileUpdateRequest;
 use App\Services\Exams\AdmitCardService;
 use App\Services\Fees\FeeService;
 use App\Services\Fees\FeeType;
+use App\Services\Teachers\TeacherDocumentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -35,9 +37,19 @@ class FeeApprovalController extends Controller
         $exams = Exam::orderByDesc('id')->limit(20)->get();
         $students = Student::where('status', 'active')->orderBy('name')->limit(200)->get(['id', 'uid', 'name']);
 
+        $staffProfileRequests = $isHead
+            ? TeacherProfileUpdateRequest::with(['teacher.user', 'submitter', 'reviewer'])
+                ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
+                ->orderByDesc('id')
+                ->limit(60)
+                ->get()
+            : collect();
+
         return view('fees.approvals', [
             'openingRequests' => $openingRequests,
             'admitOverrides' => $admitOverrides,
+            'staffProfileRequests' => $staffProfileRequests,
+            'teacherDocTypes' => TeacherDocumentService::DOC_TYPES,
             'exams' => $exams,
             'students' => $students,
             'isAccountant' => $isAccountant,

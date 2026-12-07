@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Collection report</h1>
-    <p class="page-head-sub">Cash receipts, waivers, and collector breakdowns for any date range.</p>
+    <p class="page-head-sub">Cash, bKash, Nagad, Rocket &amp; bank receipts, waivers, and collector breakdowns for any date range.</p>
   </div>
 </div>
 @include('fees._nav')
@@ -43,23 +43,26 @@
   <h2>Payments</h2>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Receipt</th><th>Date / time</th><th>Student</th><th>Invoice</th><th>Received by</th><th class="num">Taka</th></tr></thead>
+      <thead><tr><th>Receipt</th><th>Date / time</th><th>Student</th><th>Invoice</th><th>Method</th><th>Account / TrxID</th><th>Received by</th><th class="num">Taka</th><th class="noprint"></th></tr></thead>
       <tbody>
       @forelse ($rep['payments'] as $p)
         <tr>
-          <td><a class="uid" href="{{ route('fees.receipt', $p) }}">{{ $p->receipt_no }}</a></td>
-          <td class="num">{{ $p->paid_at->format('Y-m-d H:i') }}</td>
+          <td><a class="uid" href="{{ route('fees.receipt', $p) }}">{{ $p->receipt_no }}</a>@if ($p->batch_no)<div class="mute num" style="font-size:.72rem">{{ $p->batch_no }}</div>@endif</td>
+          <td class="num">{{ $p->paid_at->copy()->setTimezone(\App\Support\SchoolTime::timezone())->format('Y-m-d') }} {{ \App\Support\SchoolTime::fmt($p->paid_at) }}</td>
           <td><strong>{{ $p->invoice->enrollment->student->name }}</strong><br><span class="mute num">{{ $p->invoice->enrollment->student->uid }}</span></td>
           <td>{{ $p->invoice->title }}</td>
+          <td><span class="tag">{{ method_exists($p, 'methodLabel') ? $p->methodLabel() : strtoupper((string) $p->method) }}</span></td>
+          <td>{{ $p->received_account ?: '-' }}@if (! empty($p->transaction_ref))<div class="mute num" style="font-size:.76rem">TrxID: {{ $p->transaction_ref }}</div>@endif @if (! empty($p->payer_phone))<div class="mute num" style="font-size:.76rem">From: {{ $p->payer_phone }}</div>@endif</td>
           <td>{{ $p->receiver->name ?? '-' }}</td>
           <td class="num"><strong>{{ number_format($p->amount, 2) }}</strong></td>
+          <td class="noprint"><a class="btn sm sec" href="{{ route('fees.receipt', ['payment' => $p->id, 'autoprint' => 1]) }}" target="_blank">Print 80mm</a></td>
         </tr>
       @empty
-        <tr><td colspan="6" class="mute">No payments in this period.</td></tr>
+        <tr><td colspan="9" class="mute">No payments in this period.</td></tr>
       @endforelse
       </tbody>
       <tfoot>
-        <tr><th colspan="5">Total</th><th class="num">{{ number_format($rep['total'], 2) }}</th></tr>
+        <tr><th colspan="7">Total</th><th class="num">{{ number_format($rep['total'], 2) }}</th><th class="noprint"></th></tr>
       </tfoot>
     </table>
   </div>

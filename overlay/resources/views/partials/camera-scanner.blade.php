@@ -7,7 +7,7 @@
     <div style="display:flex;gap:.45rem;align-items:center;flex-wrap:wrap">
       @if (! empty($showAutoReopen))
         <label class="check-label" style="font-size:.82rem;margin-right:.25rem">
-          <input type="checkbox" id="{{ $autoReopenId ?? 'cameraAutoReopen' }}">
+          <input type="checkbox" id="{{ $autoReopenId ?? 'cameraAutoReopen' }}" checked>
           <span>Auto-reopen after scan</span>
         </label>
       @endif

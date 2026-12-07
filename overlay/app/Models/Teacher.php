@@ -78,6 +78,11 @@ class Teacher extends Model
         return $this->hasMany(TeacherDocument::class);
     }
 
+    public function profileUpdateRequests()
+    {
+        return $this->hasMany(TeacherProfileUpdateRequest::class);
+    }
+
     public function photoDocument(): ?TeacherDocument
     {
         if ($this->relationLoaded('documents')) {

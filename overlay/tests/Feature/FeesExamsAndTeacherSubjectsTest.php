@@ -139,7 +139,7 @@ class FeesExamsAndTeacherSubjectsTest extends TestCase
             'print_now' => 1,
         ]);
         $firstPay = FeePayment::orderBy('id')->firstOrFail();
-        $resp->assertRedirect(route('fees.receipt', $firstPay));
+        $resp->assertRedirect(route('fees.receipt', ['payment' => $firstPay->id, 'autoprint' => 1]));
 
         $this->actingAs($acc)->get(route('fees.receipt', $firstPay))
             ->assertOk()

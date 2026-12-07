@@ -187,15 +187,57 @@
 </div>
 @endif
 
+@php($pr = session('prompt_print_receipt'))
+@if (is_array($pr) && ! empty($pr['print_url']))
+<div id="autoPrintPromptModal" role="dialog" aria-modal="true" aria-labelledby="autoPrintPromptTitle"
+     style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:1rem;background:rgba(0,0,0,.55);backdrop-filter:blur(3px)">
+  <div style="width:100%;max-width:440px;background:var(--surface,#fff);color:inherit;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:1.35rem 1.35rem 1.1rem;border-top:6px solid #30a14e">
+    <div style="font-size:2rem;line-height:1;text-align:center" aria-hidden="true">&#9989;</div>
+    <h2 id="autoPrintPromptTitle" style="text-align:center;margin:.45rem 0 .15rem">Payment Received — Print Guardian Receipt?</h2>
+    <p class="mute" style="text-align:center;margin:0 0 .85rem">পেমেন্ট সম্পন্ন হয়েছে — রিসিপ্ট প্রিন্ট করবেন?</p>
+    <table class="kv-table" style="width:100%;margin-bottom:1rem">
+      <tr><th>Receipt</th><td><span class="uid">{{ $pr['receipt_no'] ?? '' }}</span></td></tr>
+      <tr><th>Student</th><td><strong>{{ $pr['student_name'] ?? '' }}</strong></td></tr>
+      <tr><th>Amount</th><td class="num"><strong style="font-size:1.15rem">৳ {{ number_format((float) ($pr['amount'] ?? 0), 2) }}</strong></td></tr>
+      <tr><th>Method</th><td>{{ $pr['method'] ?? '' }} {{ ! empty($pr['received_account']) ? '(' . $pr['received_account'] . ')' : '' }}</td></tr>
+    </table>
+    <div style="display:flex;flex-direction:column;gap:.5rem">
+      <button type="button" id="confirmPrintReceiptBtn" data-print-url="{{ $pr['print_url'] }}" autofocus style="width:100%;font-size:1.05rem;padding:.8rem 1rem">&#128424; OK, Print 80mm Receipt</button>
+      <button type="button" id="skipPrintReceiptBtn" class="sec" style="width:100%">No, Skip Printing</button>
+      <a href="{{ $pr['print_url'] }}" target="_blank" rel="noopener" class="mute" style="text-align:center;font-size:.8rem">Popup blocked? Open the receipt in a new tab &rarr;</a>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  const modal = document.getElementById('autoPrintPromptModal');
+  if (!modal) return;
+  const okBtn = document.getElementById('confirmPrintReceiptBtn');
+  const skipBtn = document.getElementById('skipPrintReceiptBtn');
+  function close() { modal.remove(); document.removeEventListener('keydown', onKey); }
+  function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); close(); } }
+  okBtn.addEventListener('click', function () {
+    const w = window.open(okBtn.dataset.printUrl, '_blank', 'width=420,height=760');
+    if (!w) { window.location.href = okBtn.dataset.printUrl; return; }
+    close();
+  });
+  skipBtn.addEventListener('click', close);
+  modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+  document.addEventListener('keydown', onKey);
+  setTimeout(function () { okBtn.focus(); }, 30);
+})();
+</script>
+@endif
+
 @if ($has('collect_fee'))
 <div class="card">
   <div class="card-header">
     <div>
-      <h2>Take payment (cash)</h2>
+      <h2>Take payment (Cash / Mobile Banking / Bank)</h2>
       <p class="mute" style="margin-top:.15rem">Check or uncheck fees to collect and print together (e.g. School + Session + Coaching together, or Coaching separately).</p>
     </div>
     @if (session('receipt'))
-      <a class="btn sm" href="{{ route('fees.receipt', session('receipt')) }}" target="_blank">Print last receipt &rarr;</a>
+      <a class="btn sm" href="{{ route('fees.receipt', ['payment' => session('receipt'), 'autoprint' => 1]) }}" target="_blank">Print last receipt (80mm) &rarr;</a>
     @endif
   </div>
 
@@ -243,18 +285,52 @@
         </table>
       </div>
 
+      <?php
+        $payAccounts = [
+            'cash' => 'Cash Counter',
+            'bkash' => (string) \App\Models\Setting::get('fees.bkash_account', ''),
+            'nagad' => (string) \App\Models\Setting::get('fees.nagad_account', ''),
+            'rocket' => (string) \App\Models\Setting::get('fees.rocket_account', ''),
+            'bank' => (string) \App\Models\Setting::get('fees.bank_account', ''),
+        ];
+      ?>
+      <div class="row inset-panel" style="align-items:flex-end;margin-bottom:.6rem" id="payChannelPanel">
+        <div>
+          <label for="payMethodSelect">Payment Method</label>
+          <select name="method" id="payMethodSelect" style="width:100%">
+            <option value="cash" data-account="{{ $payAccounts['cash'] }}" @selected(old('method', 'cash') === 'cash')>Cash (ক্যাশ)</option>
+            <option value="bkash" data-account="{{ $payAccounts['bkash'] }}" @selected(old('method') === 'bkash')>bKash (বিকাশ)</option>
+            <option value="nagad" data-account="{{ $payAccounts['nagad'] }}" @selected(old('method') === 'nagad')>Nagad (নগদ)</option>
+            <option value="rocket" data-account="{{ $payAccounts['rocket'] }}" @selected(old('method') === 'rocket')>Rocket (রকেট)</option>
+            <option value="bank" data-account="{{ $payAccounts['bank'] }}" @selected(old('method') === 'bank')>Bank (ব্যাংক)</option>
+          </select>
+        </div>
+        <div>
+          <label for="payReceivedAccount">Received Into Account</label>
+          <input name="received_account" id="payReceivedAccount" maxlength="120" value="{{ old('received_account', 'Cash Counter') }}" placeholder="e.g. Cash Counter / 017XXXXXXXX / Bank A/C" style="width:100%">
+        </div>
+        <div>
+          <label for="payPayerPhone">Sender / Guardian Mobile</label>
+          <input name="payer_phone" id="payPayerPhone" maxlength="30" inputmode="tel" value="{{ old('payer_phone') }}" data-guardian-phone="{{ $data['contact']['guardian_phone'] ?? '' }}" placeholder="{{ ! empty($data['contact']['guardian_phone']) ? $data['contact']['guardian_phone'] : '01XXXXXXXXX (for bKash/Nagad/Rocket)' }}" style="width:100%">
+        </div>
+        <div>
+          <label for="payTrxRef">Transaction ID / Slip Ref</label>
+          <input name="transaction_ref" id="payTrxRef" maxlength="100" value="{{ old('transaction_ref') }}" placeholder="TrxID / Cheque / Bank Slip No." style="width:100%">
+        </div>
+      </div>
+
       <div class="row inset-panel" style="align-items:center">
         <div style="flex:2">
           <label for="batch-note">Note (optional)</label>
-          <input id="batch-note" name="note" placeholder="e.g. Paid in cash" style="width:100%">
+          <input id="batch-note" name="note" maxlength="200" placeholder="e.g. December tuition paid by father" style="width:100%">
         </div>
         <div>
           <div class="stat-label">Selected total</div>
           <div class="stat num" style="font-size:1.35rem" id="batchSelectedTotal">৳ 0.00</div>
         </div>
         <div class="fit">
-          <button type="submit" class="sec">Receive selected</button>
-          <button type="submit" name="print_now" value="1">Receive &amp; Print receipt</button>
+          <button type="submit">Receive Payment</button>
+          <button type="submit" class="sec" name="print_now" value="1">Receive &amp; Print Immediately</button>
         </div>
       </div>
     </form>
@@ -310,6 +386,29 @@
         });
       }
 
+      // Payment method → default receiving account / sender phone
+      const methodSel = document.getElementById('payMethodSelect');
+      const accInput = document.getElementById('payReceivedAccount');
+      const phoneInput = document.getElementById('payPayerPhone');
+      if (methodSel && accInput) {
+        const defaults = Array.from(methodSel.options).map((o) => o.dataset.account || '');
+        let lastAuto = accInput.value;
+        function applyMethod() {
+          const opt = methodSel.options[methodSel.selectedIndex];
+          const cur = accInput.value.trim();
+          const userTyped = cur !== '' && cur !== lastAuto && !defaults.includes(cur);
+          if (!userTyped) {
+            accInput.value = opt.dataset.account || '';
+            lastAuto = accInput.value;
+          }
+          const mobile = ['bkash', 'nagad', 'rocket'].includes(methodSel.value);
+          if (phoneInput && mobile && !phoneInput.value && phoneInput.dataset.guardianPhone) {
+            phoneInput.value = phoneInput.dataset.guardianPhone;
+          }
+        }
+        methodSel.addEventListener('change', applyMethod);
+      }
+
       recalc();
     })();
     </script>
@@ -340,17 +439,24 @@
   <h2>Recent payments</h2>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Receipt</th><th>Date</th><th>Invoice</th><th class="num">Taka</th></tr></thead>
+      <thead><tr><th>Receipt</th><th>Date</th><th>Invoice</th><th>Method</th><th>Account / TrxID</th><th>Received by</th><th class="num">Taka</th><th></th></tr></thead>
       <tbody>
       @forelse ($data['payments'] as $p)
         <tr>
           <td><a class="uid" href="{{ route('fees.receipt', $p) }}">{{ $p->batch_no ?? $p->receipt_no }}</a></td>
-          <td class="num">{{ $p->paid_at->format('Y-m-d H:i') }}</td>
+          <td class="num">{{ $p->paid_at->copy()->setTimezone(\App\Support\SchoolTime::timezone())->format('Y-m-d') }} {{ \App\Support\SchoolTime::fmt($p->paid_at) }}</td>
           <td>{{ $p->invoice->title }}</td>
+          <td><span class="tag">{{ method_exists($p, 'methodLabel') ? $p->methodLabel() : strtoupper((string) $p->method) }}</span></td>
+          <td>
+            {{ $p->received_account ?: '-' }}
+            @if (! empty($p->transaction_ref))<div class="mute num" style="font-size:.76rem">TrxID: {{ $p->transaction_ref }}</div>@endif
+          </td>
+          <td>{{ $p->receiver?->name ?? '-' }}</td>
           <td class="num"><strong>{{ number_format($p->amount, 2) }}</strong></td>
+          <td><a class="btn sm sec" href="{{ route('fees.receipt', ['payment' => $p->id, 'autoprint' => 1]) }}" target="_blank">Print</a></td>
         </tr>
       @empty
-        <tr><td colspan="4" class="mute">No payments yet.</td></tr>
+        <tr><td colspan="8" class="mute">No payments yet.</td></tr>
       @endforelse
       </tbody>
     </table>

@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Services\Fees\FeeReports;
 use App\Services\Fees\FeeService;
 use App\Services\Fees\FeeType;
+use App\Support\QrSvg;
+use App\Support\ReceiptConfig;
 use DomainException;
 use Illuminate\Http\Request;
 
@@ -32,7 +34,7 @@ class FeeController extends Controller
 
     public function index(Request $r)
     {
-        $today = FeePayment::with('invoice.enrollment.student')->whereDate('paid_at', today()->toDateString())->orderByDesc('id')->get();
+        $today = FeePayment::with(['invoice.enrollment.student', 'receiver'])->whereDate('paid_at', today()->toDateString())->orderByDesc('id')->get();
 
         return view('fees.index', [
             'sections' => Section::with('schoolClass')->get()->sortBy(fn ($s) => [$s->schoolClass->numeric_level, $s->name])->values(),
@@ -150,23 +152,64 @@ class FeeController extends Controller
 
     public function collect(Request $r, FeeInvoice $invoice, FeeService $svc)
     {
-        $v = $r->validate(['amount' => 'required|numeric|min:0.01', 'note' => 'nullable|string|max:200']);
+        $v = $r->validate([
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'method' => ['nullable', 'in:cash,bkash,nagad,rocket,bank'],
+            'received_account' => ['nullable', 'string', 'max:120'],
+            'transaction_ref' => ['nullable', 'string', 'max:100'],
+            'payer_phone' => ['nullable', 'string', 'max:30'],
+            'note' => ['nullable', 'string', 'max:200'],
+        ]);
+
         try {
-            $p = $svc->collect($invoice, (float) $v['amount'], $r->user()->id, $v['note'] ?? null);
+            $first = $svc->collect(
+                $invoice,
+                (float) $v['amount'],
+                $r->user()->id,
+                $v['note'] ?? null,
+                $v['method'] ?? 'cash',
+                $v['received_account'] ?? null,
+                $v['transaction_ref'] ?? null,
+                $v['payer_phone'] ?? null
+            );
         } catch (DomainException $e) {
             return back()->withErrors(['collect' => $e->getMessage()]);
         }
 
-        return back()->with('status', "Payment received. Receipt: {$p->receipt_no}")->with('receipt', $p->id);
+        if ($r->boolean('print_now')) {
+            return redirect()->route('fees.receipt', ['payment' => $first->id, 'autoprint' => 1]);
+        }
+
+        $invoice->loadMissing('enrollment.student');
+        $student = $invoice->enrollment?->student;
+        $totalAmount = (float) $first->amount;
+
+        return back()
+            ->with('status', "Payment received. Receipt: {$first->receipt_no}")
+            ->with('receipt', $first->id)
+            ->with('prompt_print_receipt', [
+                'payment_id' => $first->id,
+                'receipt_no' => $first->batch_no ?? $first->receipt_no,
+                'amount' => round($totalAmount, 2),
+                'method' => $first->methodLabel(),
+                'received_account' => $first->received_account,
+                'student_name' => $student?->name,
+                'print_url' => route('fees.receipt', ['payment' => $first->id, 'autoprint' => 1]),
+                'view_url' => route('fees.receipt', $first),
+            ]);
     }
 
     public function collectBatch(Request $r, FeeService $svc)
     {
         $v = $r->validate([
-            'selected' => 'required|array|min:1',
-            'selected.*' => 'integer|exists:fee_invoices,id',
-            'amounts' => 'required|array',
-            'note' => 'nullable|string|max:200',
+            'selected' => ['required', 'array', 'min:1'],
+            'selected.*' => ['integer', 'exists:fee_invoices,id'],
+            'amounts' => ['required', 'array'],
+            'method' => ['nullable', 'in:cash,bkash,nagad,rocket,bank'],
+            'received_account' => ['nullable', 'string', 'max:120'],
+            'transaction_ref' => ['nullable', 'string', 'max:100'],
+            'payer_phone' => ['nullable', 'string', 'max:30'],
+            'note' => ['nullable', 'string', 'max:200'],
         ]);
 
         $items = [];
@@ -179,22 +222,45 @@ class FeeController extends Controller
         }
 
         try {
-            $payments = $svc->collectBatch($items, $r->user()->id, $v['note'] ?? null);
+            $payments = $svc->collectBatch(
+                $items,
+                $r->user()->id,
+                $v['note'] ?? null,
+                $v['method'] ?? 'cash',
+                $v['received_account'] ?? null,
+                $v['transaction_ref'] ?? null,
+                $v['payer_phone'] ?? null
+            );
         } catch (DomainException $e) {
             return back()->withErrors(['collect' => $e->getMessage()]);
         }
 
         $first = $payments[0];
-        $total = array_sum(array_map(fn ($p) => (float) $p->amount, $payments));
+        $totalAmount = array_sum(array_map(fn ($p) => (float) $p->amount, $payments));
 
         if ($r->boolean('print_now')) {
-            return redirect()->route('fees.receipt', $first);
+            return redirect()->route('fees.receipt', ['payment' => $first->id, 'autoprint' => 1]);
         }
 
-        return back()->with(
-            'status',
-            count($payments) . ' fee item(s) collected (৳ ' . number_format($total, 2) . "). Receipt: {$first->receipt_no}"
-        )->with('receipt', $first->id);
+        $first->loadMissing('invoice.enrollment.student');
+        $student = $first->invoice?->enrollment?->student;
+
+        return back()
+            ->with(
+                'status',
+                count($payments) . ' fee item(s) collected (৳ ' . number_format($totalAmount, 2) . "). Receipt: {$first->receipt_no}"
+            )
+            ->with('receipt', $first->id)
+            ->with('prompt_print_receipt', [
+                'payment_id' => $first->id,
+                'receipt_no' => $first->batch_no ?? $first->receipt_no,
+                'amount' => round((float) $totalAmount, 2),
+                'method' => $first->methodLabel(),
+                'received_account' => $first->received_account,
+                'student_name' => $student?->name,
+                'print_url' => route('fees.receipt', ['payment' => $first->id, 'autoprint' => 1]),
+                'view_url' => route('fees.receipt', $first),
+            ]);
     }
 
     public function waive(Request $r, FeeInvoice $invoice, FeeService $svc)
@@ -211,23 +277,76 @@ class FeeController extends Controller
 
     public function receipt(FeePayment $payment, FeeService $svc)
     {
+        $relations = [
+            'invoice.enrollment.student',
+            'invoice.enrollment.section.schoolClass',
+            'invoice.enrollment.academicYear',
+            'invoice.enrollment.studyGroup',
+            'receiver.roles',
+            'receiver.teacher',
+        ];
+
         $items = $payment->batch_no
-            ? FeePayment::with(['invoice.enrollment.student', 'invoice.enrollment.section.schoolClass', 'receiver'])
+            ? FeePayment::with($relations)
                 ->where('batch_no', $payment->batch_no)
                 ->orderBy('id')
                 ->get()
-            : collect([$payment->load('invoice.enrollment.student', 'invoice.enrollment.section.schoolClass', 'receiver')]);
+            : collect([$payment->load($relations)]);
 
+        $first = $items->first();
         $rows = $items->map(fn ($item) => [
             'payment' => $item,
             'summary' => $svc->summary($item->invoice),
         ]);
 
+        $grandTotal = round((float) $items->sum('amount'), 2);
+        $totalInvoiceAmount = round((float) $items->sum(fn ($item) => (float) ($item->invoice?->amount ?? 0)), 2);
+        $totalWaived = round((float) $rows->sum(fn ($r) => (float) ($r['summary']['waived'] ?? 0)), 2);
+        $totalLateFee = round((float) $rows->sum(fn ($r) => (float) ($r['summary']['late_fee'] ?? 0)), 2);
+
+        $enrollment = $first->invoice?->enrollment;
+        $student = $enrollment?->student;
+
+        $studentOverallDue = 0.0;
+        $targetEnrollment = $student?->currentEnrollment() ?? $enrollment;
+        if ($targetEnrollment) {
+            $openInvoices = FeeInvoice::query()
+                ->where('enrollment_id', $targetEnrollment->id)
+                ->withSum('payments as paid_sum', 'amount')
+                ->withSum('waivers as waived_sum', 'amount')
+                ->get();
+
+            foreach ($openInvoices as $inv) {
+                $due = (float) ($svc->summary($inv)['due'] ?? 0);
+                if ($due > 0.004) {
+                    $studentOverallDue += $due;
+                }
+            }
+            $studentOverallDue = round($studentOverallDue, 2);
+        }
+
+        $canonicalNo = (string) ($first->batch_no ?? $first->receipt_no);
+        $qrTargetUrl = ReceiptConfig::qrTargetUrl($canonicalNo);
+        $verifyUrl = ReceiptConfig::verificationUrl($canonicalNo, false);
+        $pdfUrl = ReceiptConfig::verificationUrl($canonicalNo, true);
+
         return view('fees.receipt', [
-            'p' => $items->first(),
+            'p' => $first,
             'rows' => $rows,
             'summary' => $rows->first()['summary'],
-            'grandTotal' => round((float) $items->sum('amount'), 2),
+            'grandTotal' => $grandTotal,
+            'totalInvoiceAmount' => $totalInvoiceAmount,
+            'totalWaived' => $totalWaived,
+            'totalLateFee' => $totalLateFee,
+            'student' => $student,
+            'enrollment' => $enrollment,
+            'receiver' => $first->receiver,
+            'studentOverallDue' => $studentOverallDue,
+            'autoprint' => request()->boolean('autoprint'),
+            'qrTargetUrl' => $qrTargetUrl,
+            'verifyUrl' => $verifyUrl,
+            'pdfUrl' => $pdfUrl,
+            'qrSvg' => QrSvg::render($qrTargetUrl, 108),
         ]);
     }
 

@@ -3,6 +3,7 @@
 namespace App\Services\Fees;
 
 use App\Models\AcademicYear;
+use App\Models\AuditLog;
 use App\Models\Enrollment;
 use App\Models\Exam;
 use App\Models\FeeInvoice;
@@ -358,9 +359,49 @@ class FeeService
 
     // ---------------------------------------------------------------- আদায় ও ছাড়
 
-    public function collect(FeeInvoice $invoice, float $amount, ?int $by = null, ?string $note = null, string $method = 'cash'): FeePayment
-    {
-        return DB::transaction(function () use ($invoice, $amount, $by, $note, $method) {
+    /**
+     * @return array{method: string, received_account: ?string, transaction_ref: ?string, payer_phone: ?string}
+     */
+    private function normalizeChannel(
+        string $method,
+        ?string $receivedAccount,
+        ?string $transactionRef,
+        ?string $payerPhone
+    ): array {
+        $normMethod = strtolower(trim($method));
+        if ($normMethod === '') {
+            $normMethod = 'cash';
+        }
+
+        $acc = $receivedAccount !== null ? trim($receivedAccount) : '';
+        if ($acc === '') {
+            $acc = $normMethod === 'cash' ? 'Cash Counter' : null;
+        }
+
+        $trx = $transactionRef !== null ? trim($transactionRef) : '';
+        $phone = $payerPhone !== null ? trim($payerPhone) : '';
+
+        return [
+            'method' => $normMethod,
+            'received_account' => $acc,
+            'transaction_ref' => $trx !== '' ? $trx : null,
+            'payer_phone' => $phone !== '' ? $phone : null,
+        ];
+    }
+
+    public function collect(
+        FeeInvoice $invoice,
+        float $amount,
+        ?int $by = null,
+        ?string $note = null,
+        string $method = 'cash',
+        ?string $receivedAccount = null,
+        ?string $transactionRef = null,
+        ?string $payerPhone = null
+    ): FeePayment {
+        $ch = $this->normalizeChannel($method, $receivedAccount, $transactionRef, $payerPhone);
+
+        return DB::transaction(function () use ($invoice, $amount, $by, $note, $ch) {
             $inv = FeeInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
             $s = $this->summary($inv);
             if ($amount <= 0) {
@@ -372,11 +413,40 @@ class FeeService
             $inv->update(['late_fee_charged' => $s['late_fee']]);
             $receiptNo = 'R' . str_pad((string) UidSequence::next('R'), 6, '0', STR_PAD_LEFT);
 
-            return FeePayment::create([
-                'fee_invoice_id' => $inv->id, 'amount' => $amount, 'method' => $method,
-                'receipt_no' => $receiptNo, 'batch_no' => $receiptNo,
-                'paid_at' => now(), 'received_by' => $by, 'note' => $note,
+            $payment = FeePayment::create([
+                'fee_invoice_id' => $inv->id,
+                'amount' => $amount,
+                'method' => $ch['method'],
+                'received_account' => $ch['received_account'],
+                'transaction_ref' => $ch['transaction_ref'],
+                'payer_phone' => $ch['payer_phone'],
+                'receipt_no' => $receiptNo,
+                'batch_no' => $receiptNo,
+                'paid_at' => now(),
+                'received_by' => $by,
+                'note' => $note,
             ]);
+
+            AuditLog::record(
+                'fees.payment_collected',
+                $payment,
+                null,
+                [
+                    'receipt_no' => $payment->receipt_no,
+                    'batch_no' => $payment->batch_no,
+                    'invoice_id' => $inv->id,
+                    'amount' => round((float) $payment->amount, 2),
+                    'method' => $payment->method,
+                    'received_account' => $payment->received_account,
+                    'transaction_ref' => $payment->transaction_ref,
+                    'payer_phone' => $payment->payer_phone,
+                ],
+                $by,
+                null,
+                "Collected fee payment {$payment->receipt_no} (৳ " . number_format((float) $payment->amount, 2) . " via {$payment->methodLabel()})"
+            );
+
+            return $payment;
         });
     }
 
@@ -386,13 +456,22 @@ class FeeService
      * @param  list<array{invoice_id: int, amount: float}>  $items
      * @return list<FeePayment>
      */
-    public function collectBatch(array $items, ?int $by = null, ?string $note = null, string $method = 'cash'): array
-    {
+    public function collectBatch(
+        array $items,
+        ?int $by = null,
+        ?string $note = null,
+        string $method = 'cash',
+        ?string $receivedAccount = null,
+        ?string $transactionRef = null,
+        ?string $payerPhone = null
+    ): array {
         if ($items === []) {
             throw new DomainException('Select at least one fee item to receive payment.');
         }
 
-        return DB::transaction(function () use ($items, $by, $note, $method) {
+        $ch = $this->normalizeChannel($method, $receivedAccount, $transactionRef, $payerPhone);
+
+        return DB::transaction(function () use ($items, $by, $note, $ch) {
             $payments = [];
             $studentId = null;
             $batchNo = null;
@@ -422,7 +501,10 @@ class FeeService
                 $payments[] = FeePayment::create([
                     'fee_invoice_id' => $inv->id,
                     'amount' => $amount,
-                    'method' => $method,
+                    'method' => $ch['method'],
+                    'received_account' => $ch['received_account'],
+                    'transaction_ref' => $ch['transaction_ref'],
+                    'payer_phone' => $ch['payer_phone'],
                     'receipt_no' => $receiptNo,
                     'batch_no' => $batchNo,
                     'paid_at' => $now,
@@ -430,6 +512,29 @@ class FeeService
                     'note' => $note,
                 ]);
             }
+
+            $first = $payments[0];
+            $totalAmount = round(array_sum(array_map(fn (FeePayment $p) => (float) $p->amount, $payments)), 2);
+
+            AuditLog::record(
+                'fees.payment_collected',
+                $first,
+                null,
+                [
+                    'receipt_no' => $first->receipt_no,
+                    'batch_no' => $batchNo,
+                    'items_count' => count($payments),
+                    'invoice_ids' => array_map(fn (FeePayment $p) => $p->fee_invoice_id, $payments),
+                    'amount' => $totalAmount,
+                    'method' => $first->method,
+                    'received_account' => $first->received_account,
+                    'transaction_ref' => $first->transaction_ref,
+                    'payer_phone' => $first->payer_phone,
+                ],
+                $by,
+                null,
+                "Collected batch fee payment {$batchNo} (" . count($payments) . ' item(s), ৳ ' . number_format($totalAmount, 2) . " via {$first->methodLabel()})"
+            );
 
             return $payments;
         });

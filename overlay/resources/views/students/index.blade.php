@@ -12,6 +12,7 @@
     @endif
     <a class="btn sec" href="{{ route('students.index', array_merge(request()->query(), ['export' => 'csv'])) }}">Export Excel (CSV)</a>
     <a class="btn sec" href="{{ route('students.index', array_merge(request()->query(), ['export' => 'print'])) }}" target="_blank">Print / Save PDF</a>
+    <a class="btn sec" href="{{ route('idcards.students.bulk', array_filter(['year_id' => $filters['year_id'] ?? null, 'class_id' => $filters['class_id'] ?? null, 'section_id' => $filters['section_id'] ?? null, 'page_size' => 'A4', 'per_page' => 8])) }}" target="_blank">Bulk ID Cards (A4 PDF)</a>
     @can('students.create')
       <a class="btn" href="{{ route('students.create') }}">+ New admission</a>
     @endcan

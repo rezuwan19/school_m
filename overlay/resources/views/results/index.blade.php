@@ -12,10 +12,29 @@
       @endif
     </p>
   </div>
+  <div class="page-actions" style="display:flex;gap:.45rem;flex-wrap:wrap">
+    @can('management.settings')
+      <a class="btn sec sm" href="{{ route('settings.edit') }}#academic-years">Academic Years</a>
+    @endcan
+    @if (Route::has('routines.index'))
+      <a class="btn sec sm" href="{{ route('routines.index', ['tab' => 'exam']) }}">Exam Routine</a>
+    @endif
+    @if (Route::has('admit_cards.index'))
+      <a class="btn sec sm" href="{{ route('admit_cards.index') }}">Admit Cards</a>
+    @endif
+  </div>
 </div>
 
 @if (! $year)
-  <div class="card mute">Create an academic year first.</div>
+  <div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem">
+    <div>
+      <strong>Create an academic year first.</strong>
+      <div class="mute">An active Academic Year (e.g. {{ date('Y') }}) is required before creating exams or entering marks.</div>
+    </div>
+    @can('management.settings')
+      <a class="btn" href="{{ route('settings.edit') }}#academic-years">+ Create Academic Year &rarr;</a>
+    @endcan
+  </div>
 @else
   @if ($isManager)
   <form method="post" action="{{ route('results.exams.store') }}" class="card">@csrf

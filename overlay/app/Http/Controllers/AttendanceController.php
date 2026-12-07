@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AcademicYear;
 use App\Models\Attendance;
+use App\Models\AuditLog;
 use App\Models\Enrollment;
 use App\Models\SchoolHoliday;
 use App\Models\Section;
@@ -110,7 +111,13 @@ class AttendanceController extends Controller
         $year = AcademicYear::current();
         $all = Section::with('schoolClass', 'classTeacher')->get()->sortBy(fn ($s) => [$s->schoolClass->numeric_level, $s->name])->values();
         $canSeeAll = $u->hasAnyRole(['super_admin', 'principal', 'head_teacher']);
-        $sections = $canSeeAll ? $all : $all->where('class_teacher_id', $u->teacher?->id ?? 0)->values();
+        $sections = ($canSeeAll || $u->teacher?->can_take_all_attendance)
+            ? $all
+            : $all->where('class_teacher_id', $u->teacher?->id ?? 0)->values();
+
+        if (! $canSeeAll && $sections->isEmpty()) {
+            return redirect()->route('attendance.mine');
+        }
         $date = $r->query('date', today()->toDateString());
         $holiday = $cal->forDate($date);
         $section = $sections->firstWhere('id', (int) $r->query('section_id')) ?? $sections->first();
@@ -142,6 +149,118 @@ class AttendanceController extends Controller
         );
 
         return view('attendance.report', compact('sections', 'section', 'date', 'rows', 'teachers', 'holiday', 'canMarkSection'));
+    }
+
+    /**
+     * প্রত্যেক শিক্ষক ও স্টাফের নিজস্ব উপস্থিতির হিস্ট্রি (অন্য কোনো শিক্ষকের তথ্য এখানে কখনোই দেখানো হয় না)।
+     */
+    public function myAttendance(Request $r, HolidayCalendar $cal)
+    {
+        $u = $r->user();
+        $myTeacher = $u?->teacher;
+
+        $month = trim((string) $r->query('month', today()->format('Y-m')));
+        if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
+            $month = today()->format('Y-m');
+        }
+
+        try {
+            $monthStart = \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $month . '-01')->startOfMonth();
+        } catch (\Throwable) {
+            $monthStart = today()->startOfMonth();
+            $month = $monthStart->format('Y-m');
+        }
+        $monthEnd = $monthStart->copy()->endOfMonth();
+        $todayStr = today()->toDateString();
+
+        if (! $myTeacher) {
+            return view('attendance.mine', [
+                'myTeacher' => null,
+                'month' => $month,
+                'monthLabel' => $monthStart->format('F Y'),
+                'stats' => null,
+                'days' => [],
+            ]);
+        }
+
+        $joinedStr = $myTeacher->joined_on?->toDateString();
+
+        $records = Attendance::query()
+            ->where('person_type', 'teacher')
+            ->where('person_id', $myTeacher->id)
+            ->whereBetween('attendance_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+            ->get()
+            ->keyBy(fn ($a) => $a->attendance_date->toDateString());
+
+        $presentCount = 0;
+        $lateCount = 0;
+        $absentCount = 0;
+        $holidayCount = 0;
+        $days = [];
+
+        $cursor = $monthStart->copy();
+        while ($cursor->lte($monthEnd)) {
+            $dStr = $cursor->toDateString();
+            $rec = $records->get($dStr);
+            $hol = $cal->forDate($dStr);
+
+            $duration = null;
+            if ($rec?->check_in_at && $rec?->check_out_at && $rec->check_out_at->gt($rec->check_in_at)) {
+                $mins = (int) $rec->check_in_at->diffInMinutes($rec->check_out_at);
+                $duration = intdiv($mins, 60) . 'h ' . ($mins % 60) . 'm';
+            }
+
+            if ($rec) {
+                $status = $rec->status;
+                if ($status === 'late') {
+                    $lateCount++;
+                } else {
+                    $presentCount++;
+                }
+            } elseif ($dStr > $todayStr) {
+                $status = 'upcoming';
+            } elseif ($hol) {
+                $status = 'holiday';
+                $holidayCount++;
+            } elseif ($joinedStr && $dStr < $joinedStr) {
+                $status = 'before_joining';
+            } else {
+                $status = 'absent';
+                $absentCount++;
+            }
+
+            $days[] = [
+                'date' => $dStr,
+                'day_name' => $cursor->format('l'),
+                'is_today' => $dStr === $todayStr,
+                'status' => $status,
+                'holiday_title' => $hol['title'] ?? null,
+                'check_in' => $rec?->check_in_at ? SchoolTime::fmt($rec->check_in_at) : null,
+                'check_out' => $rec?->check_out_at ? SchoolTime::fmt($rec->check_out_at) : null,
+                'duration' => $duration,
+                'source' => $rec?->source,
+            ];
+
+            $cursor->addDay();
+        }
+
+        // Order most recent elapsed/today dates first, or chronological — reverse up to today is super easy to read,
+        // while keeping full month in descending date order (latest day at top)
+        $days = array_reverse($days);
+
+        return view('attendance.mine', [
+            'myTeacher' => $myTeacher,
+            'month' => $month,
+            'monthLabel' => $monthStart->format('F Y'),
+            'stats' => [
+                'present' => $presentCount,
+                'late' => $lateCount,
+                'attended' => $presentCount + $lateCount,
+                'absent' => $absentCount,
+                'holidays' => $holidayCount,
+            ],
+            'days' => $days,
+        ]);
     }
 
     public function markStudent(Request $r, AttendanceService $svc)
@@ -369,5 +488,78 @@ class AttendanceController extends Controller
         $holiday->delete();
 
         return back()->with('status', 'Holiday removed.');
+    }
+
+    public function updateRecord(Request $r, Attendance $attendance)
+    {
+        abort_unless($r->user()?->hasRole('super_admin'), 403, 'Only Super Admin can edit attendance records.');
+
+        foreach (['check_in_time', 'check_out_time'] as $tk) {
+            if ($r->filled($tk)) {
+                $parsed = SchoolTime::to24h((string) $r->input($tk));
+                if ($parsed !== null) {
+                    $r->merge([$tk => $parsed]);
+                }
+            }
+        }
+
+        $v = $r->validate([
+            'status' => ['required', 'in:auto,present,late'],
+            'check_in_time' => ['required', 'regex:/^\d{2}:\d{2}$/'],
+            'check_out_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'clear_check_out' => ['nullable', 'boolean'],
+        ]);
+
+        $date = $attendance->attendance_date->toDateString();
+        $before = [
+            'status' => $attendance->status,
+            'check_in_at' => $attendance->check_in_at?->format('Y-m-d H:i:s'),
+            'check_out_at' => $attendance->check_out_at?->format('Y-m-d H:i:s'),
+        ];
+
+        $checkInAt = $date . ' ' . $v['check_in_time'] . ':00';
+        $checkOutAt = ($r->boolean('clear_check_out') || empty($v['check_out_time']))
+            ? null
+            : ($date . ' ' . $v['check_out_time'] . ':00');
+
+        $resolvedStatus = $v['status'];
+        if ($resolvedStatus === 'auto') {
+            $tz = new \DateTimeZone(SchoolTime::timezone());
+            $decided = AttendanceService::resolver()->decide(null, new \DateTimeImmutable($checkInAt, $tz));
+            $resolvedStatus = $decided['status'] ?? 'present';
+        }
+
+        $attendance->update([
+            'status' => $resolvedStatus,
+            'check_in_at' => $checkInAt,
+            'check_out_at' => $checkOutAt,
+        ]);
+
+        AuditLog::record('attendance.updated', $attendance, $before, [
+            'status' => $attendance->status,
+            'check_in_at' => $checkInAt,
+            'check_out_at' => $checkOutAt,
+        ], $r->user()->id);
+
+        return back()->with('status', 'Attendance record updated.');
+    }
+
+    public function destroyRecord(Request $r, Attendance $attendance)
+    {
+        abort_unless($r->user()?->hasRole('super_admin'), 403, 'Only Super Admin can delete attendance records.');
+
+        $before = [
+            'person_type' => $attendance->person_type,
+            'person_id' => $attendance->person_id,
+            'attendance_date' => $attendance->attendance_date?->toDateString(),
+            'status' => $attendance->status,
+            'check_in_at' => $attendance->check_in_at?->format('Y-m-d H:i:s'),
+            'check_out_at' => $attendance->check_out_at?->format('Y-m-d H:i:s'),
+        ];
+
+        AuditLog::record('attendance.deleted', $attendance, $before, null, $r->user()->id);
+        $attendance->delete();
+
+        return back()->with('status', 'Attendance record deleted.');
     }
 }

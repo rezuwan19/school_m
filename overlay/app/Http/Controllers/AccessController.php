@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\Staff\StaffRoleService;
 use Illuminate\Http\Request;
@@ -120,11 +121,21 @@ class AccessController extends Controller
         }
 
         $principals = User::role('principal')->orderBy('name')->get();
+        $superAdmins = User::role('super_admin')->orderBy('name')->get();
+        $scannerAccounts = User::role('attendance_scanner')->orderBy('name')->get();
+        $selectableScannerUsers = User::with(['roles', 'teacher'])
+            ->where('is_active', true)
+            ->whereDoesntHave('roles', fn ($q) => $q->whereIn('name', ['super_admin', 'attendance_scanner', 'student', 'guardian']))
+            ->orderBy('name')
+            ->get();
 
         return view('access.index', [
             'roles' => $roles,
             'groups' => self::PERMISSION_GROUPS,
             'principals' => $principals,
+            'superAdmins' => $superAdmins,
+            'scannerAccounts' => $scannerAccounts,
+            'selectableScannerUsers' => $selectableScannerUsers,
         ]);
     }
 
@@ -141,16 +152,34 @@ class AccessController extends Controller
         $submitted = $request->input('permissions', []);
         $manageable = $this->allManageableRoles($roleSvc);
 
+        $oldPerms = [];
+        $newPerms = [];
+
         foreach (array_keys($manageable) as $roleName) {
             $role = Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'web']);
-            $wanted = array_values(array_intersect($allowed, $submitted[$roleName] ?? []));
+            $existing = $role->permissions()->pluck('name')->sort()->values()->all();
+            $wanted = collect(array_intersect($allowed, $submitted[$roleName] ?? []))->sort()->values()->all();
             foreach ($wanted as $permName) {
                 Permission::firstOrCreate(['name' => $permName, 'guard_name' => 'web']);
+            }
+            if ($existing !== $wanted) {
+                $oldPerms[$roleName] = $existing;
+                $newPerms[$roleName] = $wanted;
             }
             $role->syncPermissions($wanted);
         }
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        AuditLog::record(
+            'access.permissions_updated',
+            null,
+            $oldPerms !== [] ? $oldPerms : null,
+            $newPerms !== [] ? $newPerms : ['note' => 'Permissions saved without changes'],
+            $request->user()?->id,
+            $request->ip(),
+            $newPerms !== [] ? ('Updated role permissions for: ' . implode(', ', array_keys($newPerms))) : 'Saved role permissions'
+        );
 
         return back()->with('status', 'Role permissions updated successfully.');
     }
@@ -170,6 +199,20 @@ class AccessController extends Controller
             $v['display_label'],
             $v['subtitle'] ?? null,
             $v['role_permissions'] ?? []
+        );
+
+        AuditLog::record(
+            'access.role_created',
+            $role,
+            null,
+            [
+                'role_key' => $role->name,
+                'display_label' => $role->display_label,
+                'permissions' => $v['role_permissions'] ?? [],
+            ],
+            $request->user()?->id,
+            $request->ip(),
+            "Created custom role '{$role->display_label}' ({$role->name})"
         );
 
         return back()->with('status', "Custom staff role '{$role->display_label}' ({$role->name}) created.");
@@ -194,6 +237,183 @@ class AccessController extends Controller
         ]);
         $user->assignRole('principal');
 
-        return back()->with('status', "Principal account created for {$user->name} (kept separate from Staff list).");
+        AuditLog::record(
+            'access.principal_created',
+            $user,
+            null,
+            ['name' => $user->name, 'email' => $user->email, 'phone' => $user->phone, 'role' => 'principal'],
+            $request->user()?->id,
+            $request->ip(),
+            "Created Principal / Director account for {$user->name} ({$user->email})"
+        );
+
+        return back()->with('status', "Principal / Director account created for {$user->name} (kept separate from Staff list).");
+    }
+
+    public function storeSuperAdmin(Request $request)
+    {
+        $v = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'email' => ['required', 'email', 'unique:users,email'],
+            'phone' => ['nullable', 'string', 'max:25'],
+            'password' => ['required', 'string', 'min:8'],
+        ]);
+
+        Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $user = User::create([
+            'name' => $v['name'],
+            'email' => $v['email'],
+            'phone' => $v['phone'] ?? null,
+            'password' => $v['password'],
+            'is_active' => true,
+        ]);
+        $user->assignRole('super_admin');
+
+        AuditLog::record(
+            'access.super_admin_created',
+            $user,
+            null,
+            ['name' => $user->name, 'email' => $user->email, 'phone' => $user->phone, 'role' => 'super_admin'],
+            $request->user()?->id,
+            $request->ip(),
+            "Created Super Admin account for {$user->name} ({$user->email})"
+        );
+
+        return back()->with('status', "Super Admin account created for {$user->name}.");
+    }
+
+    public function toggleLeadershipUser(Request $request, User $user)
+    {
+        abort_unless($user->hasAnyRole(['super_admin', 'principal', 'attendance_scanner']), 403);
+        if ((int) $user->id === (int) $request->user()->id) {
+            return back()->withErrors(['user' => 'You cannot disable your own account.']);
+        }
+
+        $wasActive = (bool) $user->is_active;
+        $user->update(['is_active' => ! $wasActive]);
+
+        AuditLog::record(
+            'access.user_toggled',
+            $user,
+            ['is_active' => $wasActive],
+            ['is_active' => (bool) $user->is_active, 'target_email' => $user->email],
+            $request->user()?->id,
+            $request->ip(),
+            ($user->is_active ? 'Enabled' : 'Disabled') . " leadership user {$user->name} ({$user->email})"
+        );
+
+        return back()->with('status', "{$user->name} is now " . ($user->is_active ? 'Active' : 'Disabled') . '.');
+    }
+
+    public function resetLeadershipPassword(Request $request, User $user)
+    {
+        abort_unless($user->hasAnyRole(['super_admin', 'principal', 'attendance_scanner']), 403);
+
+        $mode = (string) $request->input('mode', 'auto');
+        if ($mode === 'auto') {
+            $plain = 'Pass@' . random_int(1000, 9999);
+        } else {
+            $v = $request->validate(['new_password' => ['required', 'string', 'min:8', 'max:100']]);
+            $plain = (string) $v['new_password'];
+        }
+
+        $user->update(['password' => $plain]);
+
+        AuditLog::record(
+            'access.password_reset',
+            $user,
+            null,
+            ['target_email' => $user->email, 'mode' => $mode],
+            $request->user()?->id,
+            $request->ip(),
+            "Reset password for leadership user {$user->name} ({$user->email})"
+        );
+
+        return back()->with('status', "New password for {$user->name} ({$user->email}): {$plain}");
+    }
+
+    public function storeScanner(Request $request)
+    {
+        $v = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'email' => ['required', 'email', 'unique:users,email'],
+            'phone' => ['nullable', 'string', 'max:25'],
+            'password' => ['nullable', 'string', 'min:8'],
+        ]);
+
+        $digits = (string) preg_replace('/\D+/', '', (string) ($v['phone'] ?? ''));
+        $plainPw = ! empty($v['password'])
+            ? (string) $v['password']
+            : (strlen($digits) >= 8 ? $digits : '12345678');
+
+        $perm = Permission::firstOrCreate(['name' => 'attendance.scan', 'guard_name' => 'web']);
+        $role = Role::firstOrCreate(['name' => 'attendance_scanner', 'guard_name' => 'web']);
+        $role->givePermissionTo($perm);
+
+        $user = User::create([
+            'name' => $v['name'],
+            'email' => $v['email'],
+            'phone' => $v['phone'] ?? null,
+            'password' => $plainPw,
+            'is_active' => true,
+        ]);
+        $user->assignRole('attendance_scanner');
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        AuditLog::record(
+            'access.scanner_created',
+            $user,
+            null,
+            ['name' => $user->name, 'email' => $user->email, 'phone' => $user->phone, 'role' => 'attendance_scanner'],
+            $request->user()?->id,
+            $request->ip(),
+            "Created dedicated Attendance Scanner account {$user->name} ({$user->email})"
+        );
+
+        return back()->with('status', "Dedicated Attendance Scanner account created for {$user->name} (Password: {$plainPw}).");
+    }
+
+    public function syncScannerUsers(Request $request)
+    {
+        $v = $request->validate([
+            'scanner_user_ids' => ['nullable', 'array'],
+            'scanner_user_ids.*' => ['integer', 'exists:users,id'],
+        ]);
+
+        $selectedIds = array_map('intval', $v['scanner_user_ids'] ?? []);
+        Permission::firstOrCreate(['name' => 'attendance.scan', 'guard_name' => 'web']);
+
+        $eligibleUsers = User::query()
+            ->whereDoesntHave('roles', fn ($q) => $q->whereIn('name', ['super_admin', 'attendance_scanner', 'student', 'guardian']))
+            ->get();
+
+        $granted = [];
+        $revoked = [];
+        foreach ($eligibleUsers as $u) {
+            $shouldHave = in_array((int) $u->id, $selectedIds, true);
+            $currentlyHas = $u->hasDirectPermission('attendance.scan');
+            if ($shouldHave && ! $currentlyHas) {
+                $u->givePermissionTo('attendance.scan');
+                $granted[] = $u->email;
+            } elseif (! $shouldHave && $currentlyHas) {
+                $u->revokePermissionTo('attendance.scan');
+                $revoked[] = $u->email;
+            }
+        }
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        AuditLog::record(
+            'access.scanner_users_synced',
+            null,
+            ['revoked' => $revoked],
+            ['granted' => $granted, 'total_selected' => count($selectedIds)],
+            $request->user()?->id,
+            $request->ip(),
+            'Updated Super Admin–selected Attendance Scanner users (' . count($selectedIds) . ' selected)'
+        );
+
+        return back()->with('status', 'Authorized Attendance Scanner user list updated (' . count($selectedIds) . ' individual user(s) selected).');
     }
 }

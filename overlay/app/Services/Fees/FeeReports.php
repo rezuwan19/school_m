@@ -76,7 +76,7 @@ class FeeReports
     /**
      * আদায়ের রিপোর্ট (from..to তারিখ সহ)।
      *
-     * @return array{payments: \Illuminate\Support\Collection, total: float, count: int, by_type: array<string, float>, by_user: array<string, float>, by_day: array<string, float>, waived_total: float, from: string, to: string}
+     * @return array{payments: \Illuminate\Support\Collection, total: float, count: int, by_type: array<string, float>, by_method: array<string, float>, by_user: array<string, float>, by_day: array<string, float>, waived_total: float, from: string, to: string}
      */
     public function collection(string $from, string $to, ?int $receivedBy = null): array
     {
@@ -89,23 +89,26 @@ class FeeReports
             ->when($receivedBy, fn ($q) => $q->where('received_by', $receivedBy))
             ->orderBy('paid_at')->orderBy('id')->get();
 
-        $byType = $byUser = $byDay = [];
+        $byType = $byMethod = $byUser = $byDay = [];
         foreach ($payments as $p) {
             $type = FeeType::label($p->invoice->fee_type);
+            $method = $p->methodLabel();
             $user = $p->receiver->name ?? 'Unknown';
             $day = $p->paid_at->toDateString();
             $byType[$type] = round(($byType[$type] ?? 0) + (float) $p->amount, 2);
+            $byMethod[$method] = round(($byMethod[$method] ?? 0) + (float) $p->amount, 2);
             $byUser[$user] = round(($byUser[$user] ?? 0) + (float) $p->amount, 2);
             $byDay[$day] = round(($byDay[$day] ?? 0) + (float) $p->amount, 2);
         }
         ksort($byDay);
         arsort($byType);
+        arsort($byMethod);
 
         return [
             'payments' => $payments,
             'total' => round((float) $payments->sum('amount'), 2),
             'count' => $payments->count(),
-            'by_type' => $byType, 'by_user' => $byUser, 'by_day' => $byDay,
+            'by_type' => $byType, 'by_method' => $byMethod, 'by_user' => $byUser, 'by_day' => $byDay,
             'waived_total' => round((float) FeeWaiver::query()->whereBetween('created_at', [$from . ' 00:00:00', $to . ' 23:59:59'])->sum('amount'), 2),
             'from' => $from, 'to' => $to,
         ];
@@ -150,11 +153,25 @@ class FeeReports
         foreach ($report['payments'] as $p) {
             $e = $p->invoice->enrollment;
             $rows[] = [
-                $p->receipt_no, $p->paid_at->format('Y-m-d H:i'), $e->student->uid, $e->student->name, $e->section->schoolClass->name . ' - ' . $e->section->name,
-                $p->invoice->title, FeeType::label($p->invoice->fee_type), number_format($p->amount, 2, '.', ''), $p->receiver->name ?? '', $p->note,
+                $p->receipt_no,
+                $p->paid_at->format('Y-m-d H:i'),
+                $e->student->uid,
+                $e->student->name,
+                $e->section->schoolClass->name . ' - ' . $e->section->name,
+                $p->invoice->title,
+                FeeType::label($p->invoice->fee_type),
+                number_format($p->amount, 2, '.', ''),
+                $p->methodLabel(),
+                $p->received_account ?? '',
+                $p->transaction_ref ?? '',
+                $p->receiver->name ?? '',
+                $p->note,
             ];
         }
 
-        return [['Receipt', 'Date/time', 'Student ID', 'Name', 'Class', 'Invoice', 'Fee type', 'Amount', 'Received by', 'Note'], $rows];
+        return [[
+            'Receipt', 'Date/time', 'Student ID', 'Name', 'Class', 'Invoice', 'Fee type', 'Amount',
+            'Method', 'Received account', 'Transaction ref', 'Received by', 'Note',
+        ], $rows];
     }
 }

@@ -45,15 +45,13 @@
         <input id="t_name_bn" name="name_bn" value="{{ $val('name_bn') }}" style="width:100%">
       </div>
       <div>
-        <label for="t_email">Email *</label>
-        <input id="t_email" type="email" name="email" value="{{ old('email', $isEdit ? ($teacher->user->email ?? '') : '') }}" required style="width:100%">
+        <label for="t_email">Email {{ $isEdit ? '*' : '(optional — auto-created if blank)' }}</label>
+        <input id="t_email" type="email" name="email" value="{{ old('email', $isEdit ? ($teacher->user->email ?? '') : '') }}" {{ $isEdit ? 'required' : '' }} placeholder="teacher@school.com" style="width:100%">
       </div>
-      @if (! $isEdit)
       <div>
-        <label for="t_password">Initial password * (8+ characters)</label>
-        <input id="t_password" type="password" name="password" required style="width:100%">
+        <label for="t_password">{{ $isEdit ? 'Set New Password (leave blank to keep)' : 'Initial Password (optional — defaults to Mobile No. or 12345678)' }}</label>
+        <input id="t_password" type="text" name="password" placeholder="{{ $isEdit ? '8+ chars to change password' : 'Blank = Mobile No. (or 12345678)' }}" autocomplete="new-password" style="width:100%">
       </div>
-      @endif
     </div>
 
     @php($curRole = old('role', $isEdit ? $teacher->primaryRoleName() : 'teacher'))

@@ -205,14 +205,16 @@
 
     autoReopenEl?.addEventListener('change', () => {
       try {
-        if (autoReopenEl.checked) sessionStorage.setItem(storageKey, '1');
-        else sessionStorage.removeItem(storageKey);
+        sessionStorage.setItem(storageKey, autoReopenEl.checked ? '1' : '0');
       } catch (_) {}
     });
 
-    // Re-open camera automatically in continuous kiosk mode if user checked "Keep camera open"
+    // Re-open camera automatically after a scan unless user unchecked it or stopped camera
     try {
-      if (sessionStorage.getItem(storageKey) === '1') {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved === '0') {
+        if (autoReopenEl) autoReopenEl.checked = false;
+      } else if (saved === '1') {
         if (autoReopenEl) autoReopenEl.checked = true;
         setTimeout(startCamera, 250);
       }

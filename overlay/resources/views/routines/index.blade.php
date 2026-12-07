@@ -198,8 +198,21 @@
 {{-- ===================== TAB 2: EXAM ROUTINE ===================== --}}
 @if ($tab === 'exam')
   @if ($exams->isEmpty())
-    <div class="card mute">
-      No exams found for {{ $year?->name ?? 'current year' }}. Create an exam first in <a href="{{ route('results.index') }}">Exam &amp; Results</a>.
+    <div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem">
+      <div>
+        <strong>No exams found for {{ $year?->name ?? 'current year' }}.</strong>
+        <div class="mute">Create an exam first in Exam &amp; Results, or create an Academic Year in Settings if missing.</div>
+      </div>
+      <div style="display:flex;gap:.45rem;flex-wrap:wrap">
+        @if (! $year)
+          @can('management.settings')
+            <a class="btn sec sm" href="{{ route('settings.edit') }}#academic-years">+ Create Academic Year</a>
+          @endcan
+        @endif
+        @can('results.marks')
+          <a class="btn sm" href="{{ route('results.index') }}">+ Create Exam in Exam &amp; Results &rarr;</a>
+        @endcan
+      </div>
     </div>
   @else
     <form method="get" action="{{ route('routines.index') }}" class="card row">

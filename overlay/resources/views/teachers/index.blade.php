@@ -6,8 +6,25 @@
     <h1>Staff Directory</h1>
     <p class="page-head-sub">Headmaster, Assistant Teachers (Class &amp; Subject Specialists), Accountants, Peons, and all school staff (Principal, Students &amp; Parents excluded).</p>
   </div>
-  <a class="btn" href="{{ route('teachers.create') }}">+ New staff</a>
+  <div class="page-actions" style="display:flex;gap:.45rem;flex-wrap:wrap">
+    @can('staff.manage')
+      <a class="btn sec" href="{{ route('access.index') }}#principal-creator">+ Principal / Director</a>
+      <a class="btn sec" href="{{ route('access.index') }}#super-admin-creator">+ Super Admin</a>
+    @endcan
+    <a class="btn sec" href="{{ route('idcards.teachers.bulk', ['group' => $group, 'page_size' => 'A4', 'per_page' => 8]) }}" target="_blank">Bulk ID Cards (A4 PDF)</a>
+    <a class="btn" href="{{ route('teachers.create') }}">+ New staff</a>
+  </div>
 </div>
+
+@if (! empty($pendingProfileTeacherIds) && auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']))
+  <div class="card" style="border:2px solid var(--warn);background:rgba(245,158,11,.06);padding:.85rem 1.15rem;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem">
+    <div>
+      <span class="tag warn num">{{ count($pendingProfileTeacherIds) }} Pending</span>
+      <strong style="margin-left:.45rem">Teacher / Staff profile update request(s) waiting for your approval.</strong>
+    </div>
+    <a class="btn sm" href="{{ route('fees.approvals') }}#staff-profile-requests">Review &amp; Approve &rarr;</a>
+  </div>
+@endif
 
 <div class="grid">
   <div class="card stat-card">
@@ -60,7 +77,7 @@
 <div class="card">
   <div class="table-wrap">
     <table>
-      <thead><tr><th>ID</th><th>Name</th><th>Role, Specialist &amp; Class Assignments</th><th>Employee no.</th><th>Status</th></tr></thead>
+      <thead><tr><th>ID</th><th>Name</th><th>Role, Specialist &amp; Class Assignments</th><th>Employee no.</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>
       @forelse ($teachers as $t)
         @php($roleName = $t->primaryRoleName())
@@ -80,6 +97,9 @@
               @endif
               <div>
                 <strong>{{ $t->user->name ?? '-' }}</strong>
+                @if (in_array($t->id, $pendingProfileTeacherIds ?? [], true))
+                  <span class="tag warn">Pending Update</span>
+                @endif
                 @if ($t->designation)<div class="mute">{{ $t->designation }}</div>@endif
               </div>
             </div>
@@ -103,9 +123,12 @@
           </td>
           <td class="num">{{ $t->employee_no }}</td>
           <td><span class="tag {{ $t->status === 'active' ? 'ok' : 'bad' }}">{{ $t->status }}</span></td>
+          <td style="white-space:nowrap">
+            <a class="btn sec sm" href="{{ route('teachers.show', $t->uid) }}#login-access">Reset password</a>
+          </td>
         </tr>
       @empty
-        <tr><td colspan="5" class="mute">No staff members found in this filter.</td></tr>
+        <tr><td colspan="6" class="mute">No staff members found in this filter.</td></tr>
       @endforelse
       </tbody>
     </table>

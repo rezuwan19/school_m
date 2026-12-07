@@ -18,10 +18,19 @@
         <span>{{ \App\Models\Setting::get('school.name', 'School SMS') }}</span>
       </a>
       @auth
+      @php
+        $navUser = auth()->user();
+        $navStaff = $navUser?->teacher;
+        $navIsLead = $navUser?->hasAnyRole(['super_admin', 'principal', 'head_teacher']) ?? false;
+        $navCanUseIdScan = $navUser && ($navUser->can('attendance.scan') || $navIsLead || $navUser->hasRole('accountant'));
+        $navCanSeeClassReport = $navUser && $navUser->can('attendance.view') && ($navIsLead || ($navStaff && ($navStaff->can_take_all_attendance || $navStaff->sectionsHeaded()->exists())));
+      @endphp
       <nav class="nav-links" aria-label="Primary navigation">
-        @can('scan.use')<a class="{{ request()->routeIs('scan*') ? 'is-active' : '' }}" href="{{ route('scan') }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M4 17v2a1 1 0 0 0 1 1h2M17 20h2a1 1 0 0 0 1-1v-2M7 12h10"/></svg>Scan</a>@endcan
+        @if ($navCanUseIdScan && $navUser->can('scan.use'))<a class="{{ request()->routeIs('scan*') ? 'is-active' : '' }}" href="{{ route('scan') }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M4 17v2a1 1 0 0 0 1 1h2M17 20h2a1 1 0 0 0 1-1v-2M7 12h10"/></svg>Scan</a>@endif
         @can('attendance.scan')<a class="{{ request()->routeIs('attendance.kiosk') ? 'is-active' : '' }}" href="{{ route('attendance.kiosk') }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12.75 11.25 15 15 9.75"/><circle cx="12" cy="12" r="9"/></svg>Attendance scan</a>@endcan
-        @can('attendance.view')<a class="{{ request()->routeIs('attendance.report') ? 'is-active' : '' }}" href="{{ route('attendance.report') }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Attendance report</a>@endcan
+        @if ($navStaff && Route::has('attendance.mine'))<a class="{{ request()->routeIs('attendance.mine') ? 'is-active' : '' }}" href="{{ route('attendance.mine') }}">My attendance</a>@endif
+        @if ($navStaff && Route::has('my_profile.edit'))<a class="{{ request()->routeIs('my_profile.*') ? 'is-active' : '' }}" href="{{ route('my_profile.edit') }}">My profile</a>@endif
+        @if ($navCanSeeClassReport)<a class="{{ request()->routeIs('attendance.report') ? 'is-active' : '' }}" href="{{ route('attendance.report') }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Attendance report</a>@endif
         @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']))
           <a class="{{ request()->routeIs('attendance.visual') ? 'is-active' : '' }}" href="{{ route('attendance.visual') }}">Visual attendance</a>
           @if (Route::has('alerts.index'))
@@ -43,6 +52,9 @@
         @endif
         @can('management.settings')<a class="{{ request()->routeIs('settings.*') ? 'is-active' : '' }}" href="{{ route('settings.edit') }}">Settings</a>@endcan
         @can('staff.manage')<a class="{{ request()->routeIs('access.*') ? 'is-active' : '' }}" href="{{ route('access.index') }}">Access</a>@endcan
+        @if (Route::has('audit_logs.index'))
+          @can('staff.manage')<a class="{{ request()->routeIs('audit_logs.*') ? 'is-active' : '' }}" href="{{ route('audit_logs.index') }}">Audit logs</a>@endcan
+        @endif
         @can('staff.manage')<a class="{{ request()->routeIs('update.*') ? 'is-active' : '' }}" href="{{ route('update.index') }}">Update</a>@endcan
         @foreach (glob(resource_path('views/nav/*.blade.php')) ?: [] as $navFile)
           @include('nav.' . basename($navFile, '.blade.php'))
@@ -53,6 +65,9 @@
           <span class="user-avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</span>
           <span>{{ auth()->user()->name }}</span>
         </a>
+        @if (Route::has('account.edit'))
+          <a class="btn sec sm" href="{{ route('account.edit') }}#change-password">Password</a>
+        @endif
         <form method="post" action="{{ route('logout') }}" class="inline logout-form">@csrf<button class="sec sm">Log out</button></form>
         <button type="button" id="navToggle" class="nav-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -91,9 +106,11 @@
   </div>
   <nav class="drawer-nav">
     <a class="{{ request()->routeIs('dashboard') ? 'is-active' : '' }}" href="{{ route('dashboard') }}">Dashboard</a>
-    @can('scan.use')<a class="{{ request()->routeIs('scan*') ? 'is-active' : '' }}" href="{{ route('scan') }}">Scan</a>@endcan
+    @if ($navCanUseIdScan && $navUser->can('scan.use'))<a class="{{ request()->routeIs('scan*') ? 'is-active' : '' }}" href="{{ route('scan') }}">Scan</a>@endif
     @can('attendance.scan')<a class="{{ request()->routeIs('attendance.kiosk') ? 'is-active' : '' }}" href="{{ route('attendance.kiosk') }}">Attendance scan</a>@endcan
-    @can('attendance.view')<a class="{{ request()->routeIs('attendance.report') ? 'is-active' : '' }}" href="{{ route('attendance.report') }}">Attendance report</a>@endcan
+    @if ($navStaff && Route::has('attendance.mine'))<a class="{{ request()->routeIs('attendance.mine') ? 'is-active' : '' }}" href="{{ route('attendance.mine') }}">My attendance</a>@endif
+    @if ($navStaff && Route::has('my_profile.edit'))<a class="{{ request()->routeIs('my_profile.*') ? 'is-active' : '' }}" href="{{ route('my_profile.edit') }}">My profile</a>@endif
+    @if ($navCanSeeClassReport)<a class="{{ request()->routeIs('attendance.report') ? 'is-active' : '' }}" href="{{ route('attendance.report') }}">Attendance report</a>@endif
     @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']))
       <a class="{{ request()->routeIs('attendance.visual') ? 'is-active' : '' }}" href="{{ route('attendance.visual') }}">Visual attendance</a>
       @if (Route::has('alerts.index'))
@@ -115,7 +132,13 @@
     @endif
     @can('management.settings')<a class="{{ request()->routeIs('settings.*') ? 'is-active' : '' }}" href="{{ route('settings.edit') }}">Settings</a>@endcan
     @can('staff.manage')<a class="{{ request()->routeIs('access.*') ? 'is-active' : '' }}" href="{{ route('access.index') }}">Access control</a>@endcan
+    @if (Route::has('audit_logs.index'))
+      @can('staff.manage')<a class="{{ request()->routeIs('audit_logs.*') ? 'is-active' : '' }}" href="{{ route('audit_logs.index') }}">Audit logs</a>@endcan
+    @endif
     @can('staff.manage')<a class="{{ request()->routeIs('update.*') ? 'is-active' : '' }}" href="{{ route('update.index') }}">Update</a>@endcan
+    @if (Route::has('account.edit'))
+      <a class="{{ request()->routeIs('account.*') ? 'is-active' : '' }}" href="{{ route('account.edit') }}">My Account &amp; Password</a>
+    @endif
     @foreach (glob(resource_path('views/nav/*.blade.php')) ?: [] as $navFile)
       @include('nav.' . basename($navFile, '.blade.php'))
     @endforeach

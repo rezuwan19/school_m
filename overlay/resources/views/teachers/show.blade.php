@@ -10,6 +10,82 @@
 @php($specLabel = $teacher->specialistLabel())
 @php($photoDoc = $documentsByType->get('teacher_photo'))
 
+@if (! empty($pendingProfileRequest))
+  @php($pDiffs = $pendingProfileRequest->changedFields())
+  @php($pDocs = $pendingProfileRequest->proposed_documents ?? [])
+  @php($canReviewThis = (int) $pendingProfileRequest->submitted_by !== (int) auth()->id() || auth()->user()?->hasAnyRole(['super_admin', 'principal']))
+  <div class="card" style="border:2px solid var(--warn);background:rgba(245,158,11,.06)">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:.75rem">
+      <div>
+        <span class="tag warn">Pending Profile Update Request #{{ $pendingProfileRequest->id }}</span>
+        <h2 style="margin:.35rem 0 .2rem">{{ $teacher->user->name ?? $teacher->uid }} Requested Profile Changes</h2>
+        <p class="mute" style="margin:0">These changes are NOT visible yet. Approve below to publish them to the live profile &amp; ID card.</p>
+        @if ($pendingProfileRequest->teacher_note)
+          <div style="margin-top:.35rem;font-size:.84rem"><strong>Note:</strong> "{{ $pendingProfileRequest->teacher_note }}"</div>
+        @endif
+      </div>
+    </div>
+
+    <div class="inset-panel" style="margin-top:.75rem;font-size:.84rem">
+      @if (! empty($pDiffs))
+        <ul style="margin:0 0 .5rem;padding-left:1.2rem">
+          @foreach ($pDiffs as $d)
+            <li><strong>{{ $d['label'] }}:</strong> <span class="mute">{{ $d['old'] }}</span> &rarr; <strong>{{ $d['new'] }}</strong></li>
+          @endforeach
+        </ul>
+      @endif
+      @if (! empty($pDocs))
+        <div style="display:flex;flex-wrap:wrap;gap:.85rem;margin-top:.4rem">
+          @foreach ($pDocs as $dKey => $dMeta)
+            <div style="display:flex;align-items:center;gap:.5rem;padding:.35rem .6rem;background:var(--surface);border-radius:8px;border:1px solid var(--border)">
+              @if ($dKey === 'teacher_photo')
+                <img src="{{ route('my_profile.request_doc', [$pendingProfileRequest->id, $dKey]) }}" alt="Staged photo" style="width:44px;height:44px;object-fit:cover;border-radius:8px">
+              @endif
+              <div>
+                <div style="font-weight:600">{{ $docTypes[$dKey]['label'] ?? $dKey }}</div>
+                <a href="{{ route('my_profile.request_doc', [$pendingProfileRequest->id, $dKey]) }}" target="_blank">Preview {{ $dMeta['original_name'] ?? 'file' }}</a>
+              </div>
+            </div>
+          @endforeach
+        </div>
+      @endif
+    </div>
+
+    @if ($canReviewThis)
+      <form method="post" action="{{ route('my_profile.review', $pendingProfileRequest->id) }}" class="row" style="margin-top:.8rem;align-items:center">
+        @csrf
+        <div style="flex:2">
+          <input name="review_remarks" placeholder="Optional approval or rejection note" style="width:100%">
+        </div>
+        <div class="fit" style="display:flex;gap:.45rem">
+          <button type="submit" name="decision" value="approve">Approve &amp; Publish</button>
+          <button type="submit" name="decision" value="reject" class="bad">Reject</button>
+        </div>
+      </form>
+    @endif
+  </div>
+@endif
+
+@if (session('generated_credentials'))
+  @php($cred = session('generated_credentials'))
+  <div class="card" style="border:2px solid var(--ok);background:rgba(22,163,74,.06)">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:.75rem">
+      <div>
+        <span class="tag ok" style="margin-bottom:.35rem">{{ $cred['title'] ?? 'Login Credentials Ready' }}</span>
+        <h2 style="margin:.15rem 0 .35rem">Share These Login Details with {{ $cred['name'] }}</h2>
+        <p class="mute" style="margin:0">The teacher can sign in at <code>{{ url('/login') }}</code> using Email, Mobile Number, or Staff ID, and change their password anytime from <strong>My Account</strong>.</p>
+      </div>
+      <button type="button" class="sec sm" id="copyCredBtn">Copy login details</button>
+    </div>
+    <div class="inset-panel" id="credCopyText" style="margin-top:.75rem;font-family:monospace;font-size:.88rem;line-height:1.6">
+      <div><strong>Portal URL:</strong> {{ url('/login') }}</div>
+      <div><strong>Name:</strong> {{ $cred['name'] }}</div>
+      <div><strong>Login ID (any of these):</strong> {{ $cred['email'] }}@if(!empty($cred['phone'])) &nbsp;|&nbsp; {{ $cred['phone'] }}@endif &nbsp;|&nbsp; {{ $cred['uid'] }} &nbsp;|&nbsp; {{ $cred['employee_no'] }}</div>
+      <div><strong>Temporary Password:</strong> <span style="font-size:1.05rem;font-weight:700;padding:.1rem .45rem;border-radius:6px;background:rgba(22,163,74,.16)">{{ $cred['password'] }}</span></div>
+    </div>
+  </div>
+@endif
+
 <div class="card">
   <div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.75rem">
     <div style="display:flex;align-items:center;gap:.9rem">
@@ -33,6 +109,7 @@
     </div>
     <div class="page-actions">
       <a class="btn sec sm" href="{{ route('teachers.edit', $teacher->uid) }}">Edit info &amp; documents</a>
+      <a class="btn sec sm" href="#login-access">Reset password</a>
       <a class="btn sec sm" href="{{ route('teachers.idcard', $teacher->uid) }}" target="_blank">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2"/><path d="M14 10h4M14 14h4"/></svg>
         ID card (with barcode)
@@ -69,13 +146,81 @@
       <div>
         <label class="check-label">
           <input type="checkbox" name="can_take_all_attendance" value="1" @checked($teacher->can_take_all_attendance)>
-          <span>Allow taking student attendance across all classes (Principal / Headmaster delegation)</span>
+          <span>Allow taking manual student attendance across all classes in Attendance Report (Principal / Headmaster delegation)</span>
         </label>
       </div>
-      <div class="fit"><button class="sec sm">Save attendance permission</button></div>
+      <div class="fit"><button class="sec sm">Save class attendance scope</button></div>
+    </form>
+  @endif
+
+  @if (auth()->user()?->hasRole('super_admin') && $teacher->user)
+    <div class="divider"></div>
+    <form method="post" action="{{ route('teachers.scanner_access', $teacher->uid) }}" class="row" style="align-items:center">@csrf
+      <div>
+        <label class="check-label">
+          <input type="checkbox" name="allow_scanner" value="1" @checked($teacher->user->hasDirectPermission('attendance.scan'))>
+          <span><strong>Super Admin Only:</strong> Authorize this account to operate the inbuilt Attendance Scanner (<code>/attendance/scan</code>)</span>
+        </label>
+      </div>
+      <div class="fit"><button class="sec sm">Save scanner access</button></div>
     </form>
   @endif
 </div>
+
+{{-- ADMIN LOGIN & PASSWORD RESET PANEL --}}
+@php($canResetThisPw = ! ($isHead && ! auth()->user()?->hasAnyRole(['super_admin', 'principal']) && (int) $teacher->user_id !== (int) auth()->id()))
+@if ($canResetThisPw)
+<div class="card" id="login-access">
+  <div class="card-header">
+    <div>
+      <span class="eyebrow">Portal Login &amp; Password Recovery</span>
+      <h2>Teacher / Staff Login Access &amp; Password Reset</h2>
+      <p class="mute" style="margin-top:.15rem">
+        Can log in using <strong>Email</strong> (<span class="num">{{ $teacher->user->email ?? '-' }}</span>)@if ($teacher->phone), <strong>Mobile</strong> (<span class="num">{{ $teacher->phone }}</span>)@endif, <strong>Staff ID</strong> (<span class="num">{{ $teacher->uid }}</span>), or <strong>Employee No.</strong> (<span class="num">{{ $teacher->employee_no }}</span>).
+      </p>
+    </div>
+    <span class="tag {{ ($teacher->user?->is_active && $teacher->status === 'active') ? 'ok' : 'bad' }}">
+      {{ ($teacher->user?->is_active && $teacher->status === 'active') ? 'Login Active' : 'Login Disabled' }}
+    </span>
+  </div>
+
+  <div class="grid grid-2" style="gap:.85rem">
+    <div class="inset-panel" style="display:flex;flex-direction:column;justify-content:space-between;gap:.65rem">
+      <div>
+        <strong>Forgot Password? (1-Click Quick Reset)</strong>
+        <p class="mute" style="font-size:.82rem;margin-top:.2rem">Reset back to default (<strong>{{ $teacher->phone ?: '12345678' }}</strong>) or generate a random temporary password to give to the teacher.</p>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:.45rem">
+        <form method="post" action="{{ route('teachers.reset_password', $teacher->uid) }}" class="inline">
+          @csrf
+          <input type="hidden" name="mode" value="default">
+          <button type="submit" class="sec">Reset to Default ({{ $teacher->phone ?: '12345678' }})</button>
+        </form>
+        <form method="post" action="{{ route('teachers.reset_password', $teacher->uid) }}" class="inline">
+          @csrf
+          <input type="hidden" name="mode" value="auto">
+          <button type="submit" class="sec">Random Password</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="inset-panel">
+      <strong>Set a Custom Password</strong>
+      <p class="mute" style="font-size:.82rem;margin:.2rem 0 .55rem">Enter a specific password (8+ characters) for this account.</p>
+      <form method="post" action="{{ route('teachers.reset_password', $teacher->uid) }}" class="row" style="align-items:end">
+        @csrf
+        <input type="hidden" name="mode" value="custom">
+        <div style="flex:1">
+          <input type="text" name="new_password" minlength="8" required placeholder="Type new password (8+ chars)" autocomplete="new-password" style="width:100%">
+        </div>
+        <div class="fit">
+          <button type="submit">Set Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+@endif
 
 <div class="card">
   <div class="card-header">
@@ -376,6 +521,21 @@
     });
 
     wrap.appendChild(clone);
+  });
+})();
+
+(function () {
+  const copyBtn = document.getElementById('copyCredBtn');
+  const credBox = document.getElementById('credCopyText');
+  if (!copyBtn || !credBox) return;
+  copyBtn.addEventListener('click', () => {
+    const txt = credBox.innerText.trim();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => {
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => { copyBtn.textContent = 'Copy login details'; }, 2000);
+      });
+    }
   });
 })();
 </script>

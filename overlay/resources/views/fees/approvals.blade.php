@@ -1,16 +1,136 @@
 @extends('layout')
-@section('title', 'Fee & Admit Card Approvals')
+@section('title', 'Approvals — Staff Profiles, Dues & Admit Cards')
 @section('content')
 <div class="page-head">
   <div>
-    <h1>Fee &amp; Admit Card Approvals</h1>
-    <p class="page-head-sub">Old student opening due verification (Accountant &rarr; Head Sir) and due-student Admit Card override requests.</p>
+    <h1>Approvals Center</h1>
+    <p class="page-head-sub">Teacher &amp; Staff profile update requests, old student opening dues, and Admit Card override requests.</p>
   </div>
   <div class="page-actions">
-    <a class="btn sec" href="{{ route('fees.index') }}">Fees</a>
+    @can('teachers.manage')
+      <a class="btn sec" href="{{ route('teachers.index') }}">Staff Directory</a>
+    @endcan
+    @can('fees.invoice')
+      <a class="btn sec" href="{{ route('fees.index') }}">Fees</a>
+    @endcan
     <a class="btn sec" href="{{ route('admit_cards.index') }}">Admit Cards</a>
   </div>
 </div>
+
+{{-- SECTION 0: TEACHER & STAFF PROFILE UPDATE REQUESTS (HEAD SIR / PRINCIPAL / SUPER ADMIN) --}}
+@if ($isHead)
+<div class="card" id="staff-profile-requests">
+  <div class="card-header">
+    <div>
+      <span class="eyebrow">Staff Self-Service Updates</span>
+      <h2>Teacher &amp; Staff Profile Update Requests</h2>
+      <p class="mute" style="margin-top:.15rem">Teachers &amp; staff can edit their profile, photo, NID, qualification &amp; address (A to Z) — changes stay hidden until approved here by Headmaster, Principal, or Super Admin.</p>
+    </div>
+    <span class="tag warn num">{{ ($staffProfileRequests ?? collect())->where('status', 'pending')->count() }} Pending</span>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Staff Member</th>
+          <th>Requested Changes (Current &rarr; New)</th>
+          <th>Photo &amp; Documents</th>
+          <th>Status</th>
+          <th>Review Action</th>
+        </tr>
+      </thead>
+      <tbody>
+      @forelse ($staffProfileRequests ?? [] as $pReq)
+        @php
+          $tModel = $pReq->teacher;
+          $diffs = $pReq->changedFields();
+          $pDocs = $pReq->proposed_documents ?? [];
+          $canApproveSelf = (int) $pReq->submitted_by !== (int) auth()->id() || auth()->user()?->hasAnyRole(['super_admin', 'principal']);
+        @endphp
+        <tr>
+          <td>
+            @if ($tModel)
+              <a href="{{ route('teachers.show', $tModel->uid) }}"><strong>{{ $tModel->user->name ?? $tModel->uid }}</strong></a>
+              <div class="mute num" style="font-size:.78rem"><span class="uid">{{ $tModel->uid }}</span> &middot; Emp {{ $tModel->employee_no }}</div>
+            @else
+              <span class="mute">Removed Staff</span>
+            @endif
+            <div class="mute num" style="font-size:.75rem;margin-top:.2rem">{{ $pReq->created_at?->format('Y-m-d') }} {{ \App\Support\SchoolTime::fmt($pReq->created_at) }}</div>
+            @if ($pReq->teacher_note)
+              <div style="font-size:.78rem;margin-top:.25rem"><em>"{{ $pReq->teacher_note }}"</em></div>
+            @endif
+          </td>
+          <td style="font-size:.82rem;min-width:240px">
+            @if (! empty($diffs))
+              <ul style="margin:0;padding-left:1.1rem">
+                @foreach ($diffs as $d)
+                  <li><strong>{{ $d['label'] }}:</strong> <span class="mute">{{ $d['old'] }}</span> &rarr; <strong>{{ $d['new'] }}</strong></li>
+                @endforeach
+              </ul>
+            @else
+              <span class="mute">Document / photo update only</span>
+            @endif
+          </td>
+          <td style="font-size:.81rem">
+            @if (! empty($pDocs))
+              <div style="display:flex;flex-direction:column;gap:.35rem">
+                @foreach ($pDocs as $dKey => $dMeta)
+                  <div style="display:flex;align-items:center;gap:.45rem">
+                    @if ($dKey === 'teacher_photo' && $pReq->status === 'pending')
+                      <img src="{{ route('my_profile.request_doc', [$pReq->id, $dKey]) }}" alt="New photo" style="width:38px;height:38px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">
+                    @endif
+                    <div>
+                      <strong>{{ $teacherDocTypes[$dKey]['label'] ?? $dKey }}</strong>
+                      @if ($pReq->status === 'pending')
+                        <div><a href="{{ route('my_profile.request_doc', [$pReq->id, $dKey]) }}" target="_blank">Preview ({{ $dMeta['original_name'] ?? 'file' }})</a></div>
+                      @else
+                        <div class="mute">{{ $dMeta['original_name'] ?? 'Uploaded' }}</div>
+                      @endif
+                    </div>
+                  </div>
+                @endforeach
+              </div>
+            @else
+              <span class="mute">None</span>
+            @endif
+          </td>
+          <td>
+            <span class="tag {{ $pReq->status === 'approved' ? 'ok' : ($pReq->status === 'rejected' ? 'bad' : 'warn') }}">
+              {{ ucfirst($pReq->status) }}
+            </span>
+            @if ($pReq->reviewer)
+              <div class="mute" style="font-size:.75rem;margin-top:.2rem">By {{ $pReq->reviewer->name }}</div>
+            @endif
+            @if ($pReq->review_remarks)
+              <div class="mute" style="font-size:.75rem">{{ $pReq->review_remarks }}</div>
+            @endif
+          </td>
+          <td style="min-width:220px">
+            @if ($pReq->status === 'pending' && $canApproveSelf)
+              <form method="post" action="{{ route('my_profile.review', $pReq->id) }}" style="display:flex;flex-direction:column;gap:.35rem">
+                @csrf
+                <input name="review_remarks" placeholder="Optional remarks" style="padding:.3rem .45rem;font-size:.82rem">
+                <div style="display:flex;gap:.35rem">
+                  <button type="submit" name="decision" value="approve" class="sm">Approve &amp; Publish</button>
+                  <button type="submit" name="decision" value="reject" class="bad sm">Reject</button>
+                </div>
+              </form>
+            @elseif ($pReq->status === 'pending')
+              <span class="mute" style="font-size:.78rem">Requires Principal or Super Admin approval</span>
+            @else
+              <span class="mute" style="font-size:.8rem">Processed</span>
+            @endif
+          </td>
+        </tr>
+      @empty
+        <tr><td colspan="5" class="mute">No staff profile update requests yet.</td></tr>
+      @endforelse
+      </tbody>
+    </table>
+  </div>
+</div>
+@endif
 
 {{-- SECTION 1: OLD STUDENT OPENING DUE APPROVALS --}}
 <div class="card">

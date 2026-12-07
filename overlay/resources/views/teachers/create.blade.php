@@ -7,6 +7,12 @@
     <h1>New Staff Member</h1>
     <p class="page-head-sub">Add Headmaster, Assistant Teacher (with specialist subject &amp; class teacher section), Peon, Accountant, or any custom staff role.</p>
   </div>
+  @can('staff.manage')
+    <div class="page-actions" style="display:flex;gap:.45rem;flex-wrap:wrap">
+      <a class="btn sec sm" href="{{ route('access.index') }}#principal-creator">+ Create Principal / Director</a>
+      <a class="btn sec sm" href="{{ route('access.index') }}#super-admin-creator">+ Create Super Admin</a>
+    </div>
+  @endcan
 </div>
 
 @if ($canAppointHead)

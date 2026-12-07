@@ -22,9 +22,65 @@
   <span class="mute" style="font-size:.82rem">UTC Offset: {{ now()->format('P') }}</span>
 </div>
 
+<div class="card" id="academic-years">
+  <div class="card-header">
+    <div>
+      <span class="eyebrow">Academic Calendar</span>
+      <h2>Academic Years</h2>
+      <p class="mute" style="margin-top:.15rem">Required for Exams, Results, Admissions, Fee Structures, and Routines.</p>
+    </div>
+    <span class="tag num">{{ $academicYears->count() }} year(s)</span>
+  </div>
+
+  @if ($academicYears->isNotEmpty())
+    <div style="display:flex;flex-wrap:wrap;gap:.55rem;margin-bottom:1rem">
+      @foreach ($academicYears as $ay)
+        <div class="inset-panel" style="display:flex;align-items:center;gap:.6rem;padding:.45rem .75rem">
+          <strong>{{ $ay->name }}</strong>
+          <span class="mute num" style="font-size:.78rem">{{ $ay->starts_on?->toDateString() }} &rarr; {{ $ay->ends_on?->toDateString() }}</span>
+          @if ($ay->is_current)
+            <span class="tag ok">Current</span>
+          @else
+            <form method="post" action="{{ route('settings.years.current', $ay->id) }}" class="inline">
+              @csrf
+              <button type="submit" class="sec sm">Set Current</button>
+            </form>
+          @endif
+        </div>
+      @endforeach
+    </div>
+  @endif
+
+  <form method="post" action="{{ route('settings.years.store') }}" class="row">
+    @csrf
+    <div>
+      <label for="ay_name">Year Name *</label>
+      <input id="ay_name" name="name" value="{{ old('name', date('Y')) }}" placeholder="e.g. {{ date('Y') }}" required style="width:100%">
+    </div>
+    <div>
+      <label for="ay_start">Starts On *</label>
+      <input id="ay_start" type="date" name="starts_on" value="{{ old('starts_on', date('Y') . '-01-01') }}" required style="width:100%">
+    </div>
+    <div>
+      <label for="ay_end">Ends On *</label>
+      <input id="ay_end" type="date" name="ends_on" value="{{ old('ends_on', date('Y') . '-12-31') }}" required style="width:100%">
+    </div>
+    <div style="display:flex;align-items:center;padding-top:1.3rem">
+      <label class="check-label">
+        <input type="checkbox" name="is_current" value="1" checked>
+        <span>Set as current year</span>
+      </label>
+    </div>
+    <div class="fit"><button type="submit">+ Create Academic Year</button></div>
+  </form>
+</div>
+
 <form method="post" action="{{ route('settings.update') }}" class="card">
   @csrf
   @foreach ($fields as $key => [$label, $default, $help])
+    @if (str_starts_with($key, 'receipt.'))
+      @continue
+    @endif
     @php($inputName = str_replace('.', '_', $key))
     <div style="margin-bottom:.85rem">
       <label for="setting_{{ $inputName }}">
@@ -54,7 +110,73 @@
       @endif
     </div>
   @endforeach
+
+  {{-- MONEY RECEIPT DOMAIN, QR CODE & VISIBLE FIELDS --}}
+  <div class="inset-panel" id="receipt-settings" style="margin-top:1.1rem">
+    <span class="eyebrow">80mm POS &amp; PDF Money Receipt</span>
+    <h2 style="margin:.2rem 0 .25rem">Money Receipt Verification Domain, QR &amp; Visible Fields</h2>
+    <p class="mute" style="margin-bottom:.85rem">Set the domain hosted for your school and choose exactly which fields appear on printed &amp; PDF guardian receipts.</p>
+
+    <div class="row">
+      <div style="flex:1.5">
+        <label for="setting_receipt_domain">Verification Domain (before <code>/verify/receipt/...</code>)</label>
+        <input id="setting_receipt_domain" name="receipt_domain" value="{{ $values['receipt.domain'] ?? '' }}" placeholder="e.g. https://amtoli-school.com (blank = current host)" style="width:100%">
+        <div class="mute" style="font-size:.76rem;margin-top:.25rem">
+          QR Link Preview: <code id="receiptDomainPreview">{{ $receiptDomainPreview ?? '' }}</code>
+        </div>
+      </div>
+      <div>
+        <label for="setting_receipt_qr_direct_pdf">When QR Code Is Scanned</label>
+        <select id="setting_receipt_qr_direct_pdf" name="receipt_qr_direct_pdf" style="width:100%">
+          <option value="0" @selected(($values['receipt.qr_direct_pdf'] ?? '0') === '0')>Open Verification Page (with Download PDF button)</option>
+          <option value="1" @selected(($values['receipt.qr_direct_pdf'] ?? '0') === '1')>Open / Download Official PDF Directly</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="margin-top:.75rem">
+      <label for="setting_receipt_footer_note">Receipt Footer Note</label>
+      <input id="setting_receipt_footer_note" name="receipt_footer_note" value="{{ $values['receipt.footer_note'] ?? 'Computer generated official receipt — Thank you!' }}" style="width:100%">
+    </div>
+
+    <div style="margin-top:.9rem">
+      <div style="font-weight:600;font-size:.86rem;margin-bottom:.45rem">Select Fields to Show on Money Receipt:</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.45rem .85rem">
+        @foreach ($receiptVisibleFields ?? [] as $rKey => $rMeta)
+          @php($rInput = str_replace('.', '_', $rKey))
+          <label class="check-label" style="font-size:.86rem">
+            <input type="hidden" name="{{ $rInput }}" value="0">
+            <input type="checkbox" name="{{ $rInput }}" value="1" @checked(($values[$rKey] ?? $rMeta['default']) === '1')>
+            <span>{{ $rMeta['label'] }}</span>
+          </label>
+        @endforeach
+      </div>
+    </div>
+  </div>
+
   <div class="divider"></div>
   <button>Save</button>
 </form>
+
+<script>
+(function () {
+  const domInp = document.getElementById('setting_receipt_domain');
+  const modeSel = document.getElementById('setting_receipt_qr_direct_pdf');
+  const prev = document.getElementById('receiptDomainPreview');
+  if (!domInp || !modeSel || !prev) return;
+  function updatePrev() {
+    let base = (domInp.value || '').trim();
+    if (!base) {
+      base = window.location.origin;
+    } else if (!/^https?:\/\//i.test(base)) {
+      base = 'https://' + base.replace(/^\/+/, '');
+    }
+    base = base.replace(/\/+$/, '');
+    const suffix = modeSel.value === '1' ? '/verify/receipt/B000042/pdf?sig=...' : '/verify/receipt/B000042?sig=...';
+    prev.textContent = base + suffix;
+  }
+  domInp.addEventListener('input', updatePrev);
+  modeSel.addEventListener('change', updatePrev);
+})();
+</script>
 @endsection

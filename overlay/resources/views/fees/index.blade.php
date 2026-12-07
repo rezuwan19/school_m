@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Fees</h1>
-    <p class="page-head-sub">Collect cash payments, issue custom charges, and review today's receipts.</p>
+    <p class="page-head-sub">Collect cash, bKash, Nagad, Rocket and bank payments, issue custom charges, and review today's receipts.</p>
   </div>
 </div>
 @include('fees._nav')
@@ -27,21 +27,26 @@
   </div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Receipt</th><th>Student</th><th>Invoice</th><th class="num">Taka</th></tr></thead>
+      <thead><tr><th>Receipt</th><th>Time</th><th>Student</th><th>Invoice</th><th>Method</th><th>Account / TrxID</th><th>Received by</th><th class="num">Taka</th><th></th></tr></thead>
       <tbody>
       @forelse ($today as $p)
         <tr>
-          <td><a class="uid" href="{{ route('fees.receipt', $p) }}">{{ $p->receipt_no }}</a></td>
+          <td><a class="uid" href="{{ route('fees.receipt', $p) }}">{{ $p->batch_no ?? $p->receipt_no }}</a>@if ($p->batch_no)<div class="mute num" style="font-size:.72rem">{{ $p->receipt_no }}</div>@endif</td>
+          <td class="num">{{ \App\Support\SchoolTime::fmt($p->paid_at) }}</td>
           <td><strong>{{ $p->invoice->enrollment->student->name }}</strong></td>
           <td>{{ $p->invoice->title }}</td>
+          <td><span class="tag">{{ method_exists($p, 'methodLabel') ? $p->methodLabel() : strtoupper((string) $p->method) }}</span></td>
+          <td>{{ $p->received_account ?: '-' }}@if (! empty($p->transaction_ref))<div class="mute num" style="font-size:.76rem">TrxID: {{ $p->transaction_ref }}</div>@endif</td>
+          <td>{{ $p->receiver?->name ?? '-' }}</td>
           <td class="num"><strong>{{ number_format($p->amount, 2) }}</strong></td>
+          <td><a class="btn sm sec" href="{{ route('fees.receipt', ['payment' => $p->id, 'autoprint' => 1]) }}" target="_blank">Print 80mm</a></td>
         </tr>
       @empty
-        <tr><td colspan="4" class="mute">Nothing collected today yet.</td></tr>
+        <tr><td colspan="9" class="mute">Nothing collected today yet.</td></tr>
       @endforelse
       </tbody>
       <tfoot>
-        <tr><th colspan="3">Total</th><th class="num">{{ number_format($today->sum('amount'), 2) }}</th></tr>
+        <tr><th colspan="7">Total</th><th class="num">{{ number_format($today->sum('amount'), 2) }}</th><th></th></tr>
       </tfoot>
     </table>
   </div>

@@ -201,6 +201,11 @@
 })();
 </script>
 @else
-<div class="card"><p class="mute">Create an Academic Year in Settings first before configuring registration fields.</p></div>
+<div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem">
+  <p class="mute" style="margin:0">Create an Academic Year in Settings first before configuring registration fields.</p>
+  @can('management.settings')
+    <a class="btn sm" href="{{ route('settings.edit') }}#academic-years">+ Create Academic Year &rarr;</a>
+  @endcan
+</div>
 @endif
 @endsection

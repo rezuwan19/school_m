@@ -10,7 +10,12 @@
 @include('fees._nav')
 
 @if (! $year)
-  <div class="card mute">Create an academic year first.</div>
+  <div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem">
+    <span class="mute">Create an academic year first.</span>
+    @can('management.settings')
+      <a class="btn sm" href="{{ route('settings.edit') }}#academic-years">+ Create Academic Year &rarr;</a>
+    @endcan
+  </div>
 @else
 <div class="card">
   <div class="row">

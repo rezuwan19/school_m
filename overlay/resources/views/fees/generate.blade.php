@@ -10,7 +10,12 @@
 @include('fees._nav')
 
 @if (! $year)
-  <div class="card mute">Create an academic year first.</div>
+  <div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem">
+    <span class="mute">Create an academic year first.</span>
+    @can('management.settings')
+      <a class="btn sm" href="{{ route('settings.edit') }}#academic-years">+ Create Academic Year &rarr;</a>
+    @endcan
+  </div>
 @else
 <p class="mute" style="margin-bottom:1rem">
   Invoices are generated from the <a href="{{ route('fees.structure', ['year' => $year->id]) }}">fee structure</a> of <strong>{{ $year->name }}</strong>, one per active student, using their class amount. Running the same month again never creates duplicates. Use <strong>Preview</strong> first to check totals without creating anything.

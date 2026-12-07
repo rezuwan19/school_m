@@ -8,6 +8,7 @@ use App\Models\Section;
 use App\Models\Student;
 use App\Models\Subject;
 use App\Models\Teacher;
+use App\Models\TeacherProfileUpdateRequest;
 use App\Services\Domain\PersonRegistry;
 use App\Services\Staff\StaffRoleService;
 use App\Services\Teachers\TeacherDocumentService;
@@ -17,6 +18,7 @@ use Illuminate\Validation\Rule;
 
 class TeacherController extends Controller
 {
+    public const DEFAULT_FALLBACK_PASSWORD = '12345678';
     public function index(Request $r, StaffRoleService $roleSvc)
     {
         $roleSvc->ensureDefaultStaffRoles();
@@ -65,6 +67,12 @@ class TeacherController extends Controller
             })->count(),
         ];
 
+        $pendingProfileTeacherIds = TeacherProfileUpdateRequest::query()
+            ->where('status', 'pending')
+            ->pluck('teacher_id')
+            ->unique()
+            ->all();
+
         return view('teachers.index', [
             'teachers' => $query->simplePaginate(30)->withQueryString(),
             'subjectMap' => $subjectMap,
@@ -73,6 +81,7 @@ class TeacherController extends Controller
             'year' => $year,
             'roleSvc' => $roleSvc,
             'canManageRoles' => $r->user()?->hasAnyRole(['super_admin', 'principal']) ?? false,
+            'pendingProfileTeacherIds' => $pendingProfileTeacherIds,
         ]);
     }
 
@@ -117,8 +126,18 @@ class TeacherController extends Controller
             $teacherData['specialist_note'] = null;
         }
 
+        $wasAutoPassword = empty($v['password']);
+        $plainPassword = ! $wasAutoPassword
+            ? (string) $v['password']
+            : $this->defaultPasswordForPhone($v['phone'] ?? null);
+
         [$user, $t] = $reg->hireTeacher(
-            ['name' => $v['name'], 'email' => $v['email'], 'password' => $v['password'], 'phone' => $v['phone'] ?? null],
+            [
+                'name' => $v['name'],
+                'email' => ! empty($v['email']) ? trim((string) $v['email']) : $this->generatePlaceholderEmail($v['name'], $v['employee_no']),
+                'password' => $plainPassword,
+                'phone' => $v['phone'] ?? null,
+            ],
             $teacherData,
             $r->user()->id
         );
@@ -129,9 +148,24 @@ class TeacherController extends Controller
         }
 
         $this->syncUploadedDocuments($r, $t, $docSvc);
-        AuditLog::record('teacher.created', $t, null, ['uid' => $t->uid, 'role' => $role], $r->user()->id);
+        AuditLog::record('teacher.created', $t, null, ['uid' => $t->uid, 'role' => $role, 'auto_password' => $wasAutoPassword], $r->user()->id);
 
-        return redirect()->route('teachers.show', $t->uid)->with('status', "{$label} added to Staff. Permanent ID: {$t->uid}");
+        $redirect = redirect()->route('teachers.show', $t->uid)
+            ->with('status', "{$label} added to Staff. Permanent ID: {$t->uid}");
+
+        if ($wasAutoPassword) {
+            $redirect->with('generated_credentials', [
+                'title' => 'Staff created without password — Temporary Login Password Generated',
+                'name' => $user->name,
+                'uid' => $t->uid,
+                'employee_no' => $t->employee_no,
+                'email' => $user->email,
+                'phone' => $t->phone,
+                'password' => $plainPassword,
+            ]);
+        }
+
+        return $redirect;
     }
 
     public function edit(Request $r, Teacher $teacher, StaffRoleService $roleSvc)
@@ -155,12 +189,28 @@ class TeacherController extends Controller
         $attrs = $this->extractTeacherAttributes($r, $v);
 
         DB::transaction(function () use ($r, $teacher, $v, $attrs, $docSvc) {
+            $before = [
+                'uid' => $teacher->uid,
+                'name' => $teacher->user?->name,
+                'email' => $teacher->user?->email,
+                'phone' => $teacher->phone,
+                'designation' => $teacher->designation,
+                'staff_category' => $teacher->staff_category,
+            ];
+
             if ($teacher->user) {
-                $teacher->user->update([
+                $userUpdates = [
                     'name' => $v['name'],
                     'email' => $v['email'],
                     'phone' => $v['phone'] ?? null,
-                ]);
+                ];
+                if (! empty($v['password'])) {
+                    if ($teacher->user->hasRole('head_teacher') && ! $r->user()->hasAnyRole(['super_admin', 'principal']) && (int) $teacher->user_id !== (int) $r->user()->id) {
+                        abort(403, 'Only Super Admin or Principal can change Headmaster password.');
+                    }
+                    $userUpdates['password'] = (string) $v['password'];
+                }
+                $teacher->user->update($userUpdates);
             }
 
             $teacher->update($attrs);
@@ -180,7 +230,22 @@ class TeacherController extends Controller
 
             $this->syncUploadedDocuments($r, $teacher, $docSvc);
 
-            AuditLog::record('teacher.updated', $teacher, null, ['uid' => $teacher->uid], $r->user()->id);
+            AuditLog::record(
+                'teacher.updated',
+                $teacher,
+                $before,
+                [
+                    'uid' => $teacher->uid,
+                    'name' => $v['name'],
+                    'email' => $v['email'],
+                    'phone' => $teacher->phone,
+                    'designation' => $teacher->designation,
+                    'staff_category' => $teacher->staff_category,
+                ],
+                $r->user()->id,
+                $r->ip(),
+                "Updated staff profile {$teacher->uid} ({$v['name']})"
+            );
         });
 
         return redirect()->route('teachers.show', $teacher->uid)->with('status', 'Staff information updated.');
@@ -220,6 +285,13 @@ class TeacherController extends Controller
         $canSensitive = $docSvc->canViewSensitive($r->user());
 
         $canAppointHead = $r->user()->hasAnyRole(['super_admin', 'principal']);
+        $pendingProfileRequest = $r->user()->hasAnyRole(['super_admin', 'principal', 'head_teacher'])
+            ? TeacherProfileUpdateRequest::query()
+                ->where('teacher_id', $teacher->id)
+                ->where('status', 'pending')
+                ->latest('id')
+                ->first()
+            : null;
 
         return view('teachers.show', [
             'teacher' => $teacher->load(['user.roles', 'documents', 'primarySubject']),
@@ -236,7 +308,82 @@ class TeacherController extends Controller
             'canSensitive' => $canSensitive,
             'docTypes' => TeacherDocumentService::DOC_TYPES,
             'documentsByType' => $teacher->documents->keyBy('doc_type'),
+            'pendingProfileRequest' => $pendingProfileRequest,
         ]);
+    }
+
+    public function resetPassword(Request $r, Teacher $teacher)
+    {
+        $actor = $r->user();
+        $targetUser = $teacher->user;
+
+        if ($targetUser) {
+            if ($targetUser->hasAnyRole(['super_admin', 'principal']) && ! $actor->hasRole('super_admin')) {
+                abort(403, 'Only Super Admin can reset leadership passwords.');
+            }
+            if ($targetUser->hasRole('head_teacher') && ! $actor->hasAnyRole(['super_admin', 'principal']) && (int) $targetUser->id !== (int) $actor->id) {
+                abort(403, 'Only Super Admin or Principal can reset Headmaster password.');
+            }
+        }
+
+        $mode = (string) $r->input('mode', 'custom');
+        if ($mode === 'default') {
+            $plainPassword = $this->defaultPasswordForPhone($teacher->phone ?: $targetUser?->phone);
+        } elseif ($mode === 'auto') {
+            $plainPassword = $this->generateTemporaryPassword();
+        } else {
+            $v = $r->validate([
+                'new_password' => ['required', 'string', 'min:8', 'max:100'],
+            ]);
+            $plainPassword = (string) $v['new_password'];
+        }
+
+        if (! $targetUser) {
+            $targetUser = \App\Models\User::create([
+                'name' => 'Staff ' . $teacher->employee_no,
+                'email' => $this->generatePlaceholderEmail('staff', $teacher->employee_no),
+                'phone' => $teacher->phone,
+                'password' => $plainPassword,
+                'is_active' => $teacher->status === 'active',
+            ]);
+            $targetUser->assignRole($teacher->staff_category === 'staff' ? 'peon' : 'teacher');
+            $teacher->update(['user_id' => $targetUser->id]);
+        } else {
+            $targetUser->update([
+                'password' => $plainPassword,
+                'is_active' => $teacher->status === 'active',
+            ]);
+        }
+
+        AuditLog::record(
+            'teacher.password_reset',
+            $teacher,
+            null,
+            [
+                'uid' => $teacher->uid,
+                'email' => $targetUser->email,
+                'mode' => $mode,
+            ],
+            $actor->id,
+            $r->ip(),
+            ($mode === 'auto' ? 'Generated temporary password' : 'Set new password') . " for {$teacher->uid} ({$targetUser->name})"
+        );
+
+        return redirect()->route('teachers.show', $teacher->uid)
+            ->with('status', "Password updated for {$targetUser->name}. Share the login details below.")
+            ->with('generated_credentials', [
+                'title' => match ($mode) {
+                    'default' => 'Password Reset to Default (Mobile Number / 12345678)',
+                    'auto' => 'New Temporary Password Generated (Forgot Password Reset)',
+                    default => 'New Password Set by Admin',
+                },
+                'name' => $targetUser->name,
+                'uid' => $teacher->uid,
+                'employee_no' => $teacher->employee_no,
+                'email' => $targetUser->email,
+                'phone' => $teacher->phone,
+                'password' => $plainPassword,
+            ]);
     }
 
     public function setRole(Request $r, Teacher $teacher, StaffRoleService $roleSvc)
@@ -245,10 +392,21 @@ class TeacherController extends Controller
         $v = $r->validate(['role' => ['required', Rule::in($roleSvc->allowedStaffRoleKeys())]]);
 
         $role = $v['role'];
+        $previousRoles = $teacher->user ? $teacher->user->getRoleNames()->all() : [];
         if ($teacher->user) {
             $teacher->user->syncRoles([$role]);
         }
         $teacher->update(['staff_category' => $roleSvc->isTeachingRole($role) ? 'teacher' : 'staff']);
+
+        AuditLog::record(
+            'teacher.role_changed',
+            $teacher,
+            ['roles' => $previousRoles],
+            ['roles' => [$role], 'staff_category' => $teacher->staff_category],
+            $r->user()->id,
+            $r->ip(),
+            "Changed role of {$teacher->uid} ({$teacher->user?->name}) to {$role}"
+        );
 
         return back()->with('status', 'Updated staff role to ' . $roleSvc->roleLabel($role) . '.');
     }
@@ -276,6 +434,36 @@ class TeacherController extends Controller
         return back()->with('status', $allow
             ? 'Delegated all-student attendance permission to this teacher.'
             : 'Restricted teacher attendance to their assigned Class Teacher section(s) only.');
+    }
+
+    public function setScannerAccess(Request $r, Teacher $teacher)
+    {
+        abort_unless($r->user()?->hasRole('super_admin'), 403, 'Only Super Admin can grant Attendance Scanner access.');
+        abort_unless($teacher->user !== null, 404);
+
+        $allow = $r->boolean('allow_scanner');
+        \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'attendance.scan', 'guard_name' => 'web']);
+
+        if ($allow) {
+            $teacher->user->givePermissionTo('attendance.scan');
+        } else {
+            $teacher->user->revokePermissionTo('attendance.scan');
+        }
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+
+        AuditLog::record(
+            'teacher.scanner_access_updated',
+            $teacher,
+            null,
+            ['uid' => $teacher->uid, 'allow_scanner' => $allow],
+            $r->user()->id,
+            $r->ip(),
+            ($allow ? 'Granted' : 'Revoked') . " Attendance Scanner access for {$teacher->uid} ({$teacher->user->name})"
+        );
+
+        return back()->with('status', $allow
+            ? "Authorized {$teacher->user->name} to operate the Attendance Scanner (/attendance/scan)."
+            : "Removed Attendance Scanner access from {$teacher->user->name}.");
     }
 
     public function headSection(Request $r, Teacher $teacher)
@@ -422,8 +610,8 @@ class TeacherController extends Controller
     {
         return [
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($existing?->user_id)],
-            'password' => [$isCreate ? 'required' : 'nullable', 'string', 'min:8'],
+            'email' => [$isCreate ? 'nullable' : 'required', 'email', Rule::unique('users', 'email')->ignore($existing?->user_id)],
+            'password' => ['nullable', 'string', 'min:8'],
             'employee_no' => ['required', 'string', 'max:30', Rule::unique('teachers', 'employee_no')->ignore($existing?->id)],
             'designation' => ['nullable', 'string', 'max:100'],
             'phone' => ['nullable', 'string', 'max:20'],
@@ -533,6 +721,46 @@ class TeacherController extends Controller
         }
 
         return $hasAny ? $clean : null;
+    }
+
+    private function defaultPasswordForPhone(?string $phone): string
+    {
+        $digits = (string) preg_replace('/\D+/', '', (string) $phone);
+        if (strlen($digits) === 13 && str_starts_with($digits, '8801')) {
+            $digits = substr($digits, 2);
+        } elseif (strlen($digits) === 10 && str_starts_with($digits, '1')) {
+            $digits = '0' . $digits;
+        }
+
+        return strlen($digits) >= 8 ? $digits : self::DEFAULT_FALLBACK_PASSWORD;
+    }
+
+    private function generateTemporaryPassword(): string
+    {
+        return 'Pass@' . random_int(1000, 9999);
+    }
+
+    private function generatePlaceholderEmail(string $name, string $employeeNo): string
+    {
+        $clean = strtolower(trim($name));
+        $clean = (string) preg_replace('/^(md\.?|mst\.?)\s+/i', '', $clean);
+        $slug = trim((string) preg_replace('/[^a-z0-9]+/', '.', $clean), '.');
+        $empSlug = trim((string) preg_replace('/[^a-z0-9]+/', '', strtolower($employeeNo)));
+        if ($slug === '') {
+            $slug = 'staff.' . ($empSlug !== '' ? $empSlug : random_int(1000, 9999));
+        }
+
+        $candidate = "{$slug}@school.local";
+        if (! \App\Models\User::where('email', $candidate)->exists()) {
+            return $candidate;
+        }
+
+        $fallback = "{$slug}." . ($empSlug !== '' ? $empSlug : random_int(100, 999)) . '@school.local';
+        if (! \App\Models\User::where('email', $fallback)->exists()) {
+            return $fallback;
+        }
+
+        return "{$slug}." . random_int(1000, 9999) . '@school.local';
     }
 
     private function syncUploadedDocuments(Request $r, Teacher $teacher, TeacherDocumentService $docSvc): void

@@ -21,9 +21,9 @@ class CoreAccessSeeder extends Seeder
 
         Role::findByName('super_admin', 'web')->syncPermissions(Permission::all());
         Role::findByName('principal', 'web')->givePermissionTo(['scan.use', 'fees.invoice', 'fees.waive', 'attendance.view', 'teachers.manage', 'students.create', 'students.update', 'students.view']);
-        Role::findByName('head_teacher', 'web')->syncPermissions(['students.view', 'students.create', 'students.update', 'attendance.view', 'attendance.scan', 'scan.use', 'teachers.manage', 'results.marks']);
+        Role::findByName('head_teacher', 'web')->syncPermissions(['students.view', 'students.create', 'students.update', 'attendance.view', 'scan.use', 'teachers.manage', 'results.marks']);
         Role::findByName('accountant', 'web')->givePermissionTo(['students.view', 'scan.use', 'fees.collect', 'fees.invoice']);
-        Role::findByName('teacher', 'web')->givePermissionTo(['students.view', 'scan.use', 'attendance.scan', 'attendance.view']);
+        Role::findByName('teacher', 'web')->givePermissionTo(['students.view', 'scan.use', 'attendance.view']);
         Role::findByName('attendance_scanner', 'web')->syncPermissions(['attendance.scan']);
     }
 }

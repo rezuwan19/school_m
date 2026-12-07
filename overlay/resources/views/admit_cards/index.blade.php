@@ -14,7 +14,17 @@
 </div>
 
 @if ($exams->isEmpty())
-  <div class="card mute">No exams found for the current academic year.</div>
+  <div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem">
+    <span class="mute">No exams found for the current academic year.</span>
+    <div style="display:flex;gap:.45rem;flex-wrap:wrap">
+      @can('management.settings')
+        <a class="btn sec sm" href="{{ route('settings.edit') }}#academic-years">Academic Years</a>
+      @endcan
+      @can('results.marks')
+        <a class="btn sm" href="{{ route('results.index') }}">+ Create Exam &rarr;</a>
+      @endcan
+    </div>
+  </div>
 @else
   <form method="get" class="card row">
     <div>

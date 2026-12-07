@@ -1,6 +1,7 @@
 @extends('layout')
 @section('title', 'Attendance report')
 @section('content')
+@php($isSuperAdmin = auth()->user()?->hasRole('super_admin'))
 <div class="page-head">
   <div>
     <h1>Attendance report</h1>
@@ -41,9 +42,10 @@
   </div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Roll</th><th>ID</th><th>Name</th><th>Status</th><th>In</th><th>Out</th>@if (! empty($canMarkSection))<th></th>@endif</tr></thead>
+      <thead><tr><th>Roll</th><th>ID</th><th>Name</th><th>Status</th><th>In</th><th>Out</th>@if (! empty($canMarkSection) || $isSuperAdmin)<th>Actions</th>@endif</tr></thead>
       <tbody>
       @forelse ($rows as $r)
+        @php($sRec = $r['rec'] ?? null)
         <tr>
           <td class="num">{{ $r['enrollment']->roll_no }}</td>
           <td><span class="uid">{{ $r['student']->uid }}</span></td>
@@ -51,26 +53,55 @@
           <td><span class="tag {{ $r['status'] === 'present' ? 'ok' : (in_array($r['status'], ['late', 'holiday'], true) ? 'warn' : 'bad') }}">{{ $r['status'] }}</span></td>
           <td class="num">{{ \App\Support\SchoolTime::fmt($r['check_in']) }}</td>
           <td class="num">{{ \App\Support\SchoolTime::fmt($r['check_out']) }}</td>
-          @if (! empty($canMarkSection))
+          @if (! empty($canMarkSection) || $isSuperAdmin)
             <td style="text-align:right">
-              @if (! $r['check_in'])
-                <form method="post" action="{{ route('attendance.student_mark') }}" class="inline">@csrf
-                  <input type="hidden" name="student_id" value="{{ $r['student']->id }}">
-                  <input type="hidden" name="date" value="{{ $date }}">
-                  <button class="sec sm">Mark present</button>
-                </form>
-              @elseif (! $r['check_out'])
-                <form method="post" action="{{ route('attendance.student_mark') }}" class="inline">@csrf
-                  <input type="hidden" name="student_id" value="{{ $r['student']->id }}">
-                  <input type="hidden" name="date" value="{{ $date }}">
-                  <button class="ghost sm">Check out</button>
-                </form>
-              @endif
+              <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.35rem;align-items:center">
+                @if (! empty($canMarkSection))
+                  @if (! $r['check_in'])
+                    <form method="post" action="{{ route('attendance.student_mark') }}" class="inline">@csrf
+                      <input type="hidden" name="student_id" value="{{ $r['student']->id }}">
+                      <input type="hidden" name="date" value="{{ $date }}">
+                      <button class="sec sm">Mark present</button>
+                    </form>
+                  @elseif (! $r['check_out'])
+                    <form method="post" action="{{ route('attendance.student_mark') }}" class="inline">@csrf
+                      <input type="hidden" name="student_id" value="{{ $r['student']->id }}">
+                      <input type="hidden" name="date" value="{{ $date }}">
+                      <button class="ghost sm">Check out</button>
+                    </form>
+                  @endif
+                @endif
+
+                @if ($isSuperAdmin && $sRec)
+                  <details style="display:inline-block;text-align:left">
+                    <summary class="btn sec sm" style="list-style:none;cursor:pointer">Edit</summary>
+                    <form method="post" action="{{ route('attendance.records.update', $sRec->id) }}" class="inset-panel" style="margin-top:.35rem;display:flex;flex-wrap:wrap;gap:.35rem;align-items:center">
+                      @csrf @method('PUT')
+                      <select name="status" style="padding:.25rem .4rem;font-size:.8rem">
+                        <option value="auto" selected>Auto (by Start Time)</option>
+                        <option value="present">Force Present</option>
+                        <option value="late">Force Late</option>
+                      </select>
+                      <input type="time" name="check_in_time" value="{{ $sRec->check_in_at?->format('H:i') }}" required style="padding:.25rem .4rem;font-size:.8rem">
+                      <input type="time" name="check_out_time" value="{{ $sRec->check_out_at?->format('H:i') }}" style="padding:.25rem .4rem;font-size:.8rem" title="Check-out (optional)">
+                      <label class="check-label" style="font-size:.76rem">
+                        <input type="checkbox" name="clear_check_out" value="1">
+                        <span>Clear Out</span>
+                      </label>
+                      <button type="submit" class="sm">Save</button>
+                    </form>
+                  </details>
+                  <form method="post" action="{{ route('attendance.records.destroy', $sRec->id) }}" class="inline" data-confirm="Delete this attendance record for {{ $r['student']->name }}?">
+                    @csrf @method('DELETE')
+                    <button type="submit" class="bad-soft sm">Delete</button>
+                  </form>
+                @endif
+              </div>
             </td>
           @endif
         </tr>
       @empty
-        <tr><td colspan="{{ ! empty($canMarkSection) ? 7 : 6 }}" class="mute">No students.</td></tr>
+        <tr><td colspan="{{ (! empty($canMarkSection) || $isSuperAdmin) ? 7 : 6 }}" class="mute">No students.</td></tr>
       @endforelse
       </tbody>
     </table>
@@ -79,19 +110,52 @@
 
 @if ($teachers->isNotEmpty())
 <div class="card">
-  <h2>Teacher attendance — <span class="num">{{ $date }}</span></h2>
+  <h2>Teacher &amp; Staff attendance — <span class="num">{{ $date }}</span></h2>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>In</th><th>Out</th></tr></thead>
+      <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>In</th><th>Out</th>@if ($isSuperAdmin)<th>Super Admin Edit</th>@endif</tr></thead>
       <tbody>
       @foreach ($teachers as $row)
-        @php($tStatus = $row['rec']?->status ?? (! empty($holiday) ? 'holiday' : 'absent'))
+        @php($tRec = $row['rec'])
+        @php($tStatus = $tRec?->status ?? (! empty($holiday) ? 'holiday' : 'absent'))
         <tr>
           <td><span class="uid">{{ $row['teacher']->uid }}</span></td>
           <td><strong>{{ $row['teacher']->user->name ?? '-' }}</strong></td>
           <td><span class="tag {{ $tStatus === 'present' ? 'ok' : (in_array($tStatus, ['late', 'holiday'], true) ? 'warn' : 'bad') }}">{{ $tStatus }}</span></td>
-          <td class="num">{{ $row['rec']?->check_in_at ? \App\Support\SchoolTime::fmt($row['rec']->check_in_at) : '-' }}</td>
-          <td class="num">{{ $row['rec']?->check_out_at ? \App\Support\SchoolTime::fmt($row['rec']->check_out_at) : '-' }}</td>
+          <td class="num">{{ $tRec?->check_in_at ? \App\Support\SchoolTime::fmt($tRec->check_in_at) : '-' }}</td>
+          <td class="num">{{ $tRec?->check_out_at ? \App\Support\SchoolTime::fmt($tRec->check_out_at) : '-' }}</td>
+          @if ($isSuperAdmin)
+            <td style="text-align:right">
+              @if ($tRec)
+                <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.35rem;align-items:center">
+                  <details style="display:inline-block;text-align:left">
+                    <summary class="btn sec sm" style="list-style:none;cursor:pointer">Edit</summary>
+                    <form method="post" action="{{ route('attendance.records.update', $tRec->id) }}" class="inset-panel" style="margin-top:.35rem;display:flex;flex-wrap:wrap;gap:.35rem;align-items:center">
+                      @csrf @method('PUT')
+                      <select name="status" style="padding:.25rem .4rem;font-size:.8rem">
+                        <option value="auto" selected>Auto (by Start Time)</option>
+                        <option value="present">Force Present</option>
+                        <option value="late">Force Late</option>
+                      </select>
+                      <input type="time" name="check_in_time" value="{{ $tRec->check_in_at?->format('H:i') }}" required style="padding:.25rem .4rem;font-size:.8rem">
+                      <input type="time" name="check_out_time" value="{{ $tRec->check_out_at?->format('H:i') }}" style="padding:.25rem .4rem;font-size:.8rem" title="Check-out (optional)">
+                      <label class="check-label" style="font-size:.76rem">
+                        <input type="checkbox" name="clear_check_out" value="1">
+                        <span>Clear Out</span>
+                      </label>
+                      <button type="submit" class="sm">Save</button>
+                    </form>
+                  </details>
+                  <form method="post" action="{{ route('attendance.records.destroy', $tRec->id) }}" class="inline" data-confirm="Delete this attendance record for {{ $row['teacher']->user->name ?? $row['teacher']->uid }}?">
+                    @csrf @method('DELETE')
+                    <button type="submit" class="bad-soft sm">Delete</button>
+                  </form>
+                </div>
+              @else
+                <span class="mute" style="font-size:.78rem">No record</span>
+              @endif
+            </td>
+          @endif
         </tr>
       @endforeach
       </tbody>

@@ -107,13 +107,16 @@ class HttpAccessTest extends TestCase
         $this->actingAs($this->staff('student', 'st@x.test'))->get('/scan')->assertForbidden();
     }
 
-    public function test_attendance_scan_by_teacher_creates_record(): void
+    public function test_unselected_teacher_cannot_use_attendance_scanner_while_scanner_account_can(): void
     {
         [$u, $teacher] = (new PersonRegistry())->hireTeacher(['name' => 'Head', 'email' => 't@x.test', 'password' => 'secret123'], ['employee_no' => 'T-HTTP-1']);
         $u->assignRole('teacher');
         $this->student->currentEnrollment()->section->update(['class_teacher_id' => $teacher->id]);
 
-        $this->actingAs($u)->post('/attendance/scan', ['uid' => $this->student->uid])->assertRedirect(route('attendance.kiosk'))->assertSessionHas('scan');
+        $this->actingAs($u)->post('/attendance/scan', ['uid' => $this->student->uid])->assertForbidden();
+
+        $scanner = $this->staff('attendance_scanner', 'gate@x.test');
+        $this->actingAs($scanner)->post('/attendance/scan', ['uid' => $this->student->uid])->assertRedirect(route('attendance.kiosk'))->assertSessionHas('scan');
         $this->assertDatabaseHas('attendances', ['person_type' => 'student', 'person_id' => $this->student->id]);
     }
 
