@@ -83,6 +83,21 @@ class Teacher extends Model
         return $this->hasMany(TeacherProfileUpdateRequest::class);
     }
 
+    public function attendanceShift()
+    {
+        return $this->belongsTo(AttendanceShift::class, 'attendance_shift_id');
+    }
+
+    public function biometricMappings()
+    {
+        return $this->hasMany(BiometricUserMapping::class);
+    }
+
+    public function leaves()
+    {
+        return $this->hasMany(TeacherLeave::class);
+    }
+
     public function photoDocument(): ?TeacherDocument
     {
         if ($this->relationLoaded('documents')) {

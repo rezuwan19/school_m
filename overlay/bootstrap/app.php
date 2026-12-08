@@ -13,6 +13,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
+        $middleware->validateCsrfTokens(except: [
+            'iclock/*',
+        ]);
         $middleware->web(append: [
             \App\Http\Middleware\AuditMutationMiddleware::class,
         ]);

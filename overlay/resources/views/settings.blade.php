@@ -100,11 +100,16 @@
             <option value="{{ $fmtKey }}" @selected($values[$key] === $fmtKey)>{{ $fmtLabel }}</option>
           @endforeach
         </select>
-      @elseif (in_array($key, ['attendance.start_time', 'attendance.checkout_after'], true))
-        <div style="display:flex;align-items:center;gap:.65rem;flex-wrap:wrap">
+      @elseif (in_array($key, ['attendance.start_time', 'attendance.checkout_after', 'attendance.absent_cutoff_time'], true))
+        <div style="display:flex;align-items:center;gap:.65rem;flex-wrap:wrap" @if ($key === 'attendance.absent_cutoff_time') id="biometric-settings" @endif>
           <input id="setting_{{ $inputName }}" type="time" name="{{ $inputName }}" value="{{ $values[$key] }}" style="max-width:220px">
           <span class="tag num">Active: {{ \App\Support\SchoolTime::fmt($values[$key]) }}</span>
         </div>
+      @elseif ($key === 'attendance.calculation_method')
+        <select id="setting_{{ $inputName }}" name="{{ $inputName }}" style="width:100%">
+          <option value="punch_state_first_in_last_out" @selected($values[$key] === 'punch_state_first_in_last_out')>Punch State + First-In / Last-Out (Recommended)</option>
+          <option value="first_in_last_out" @selected($values[$key] === 'first_in_last_out')>First-In / Last-Out (Ignore Punch States)</option>
+        </select>
       @else
         <input id="setting_{{ $inputName }}" name="{{ $inputName }}" value="{{ $values[$key] }}" style="width:100%">
       @endif

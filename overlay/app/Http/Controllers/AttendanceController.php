@@ -126,13 +126,14 @@ class AttendanceController extends Controller
         $teachers = collect();
         if ($canSeeAll) {
             $canSeeHead = $u->hasAnyRole(['super_admin', 'principal']);
-            $teacherModels = Teacher::with('user.roles')
+            $teacherModels = Teacher::with(['user.roles', 'attendanceShift'])
                 ->where('status', 'active')
                 ->when(! $canSeeHead, fn ($q) => $q->whereDoesntHave('user.roles', fn ($rq) => $rq->where('name', 'head_teacher')))
                 ->get();
 
-            $teacherRecs = Attendance::where('person_type', 'teacher')
-                ->where('attendance_date', $date)
+            $teacherRecs = Attendance::with('shift')
+                ->where('person_type', 'teacher')
+                ->whereDate('attendance_date', $date)
                 ->whereIn('person_id', $teacherModels->pluck('id'))
                 ->get()
                 ->keyBy('person_id');
@@ -533,6 +534,7 @@ class AttendanceController extends Controller
             'status' => $resolvedStatus,
             'check_in_at' => $checkInAt,
             'check_out_at' => $checkOutAt,
+            'is_manual_override' => true,
         ]);
 
         AuditLog::record('attendance.updated', $attendance, $before, [

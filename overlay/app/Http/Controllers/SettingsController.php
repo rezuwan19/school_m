@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AcademicYear;
 use App\Models\AuditLog;
 use App\Models\Setting;
+use App\Services\Biometric\AttendanceRuleResolver;
 use App\Support\ReceiptConfig;
 use App\Support\SchoolTime;
 use Illuminate\Http\Request;
@@ -23,6 +24,12 @@ class SettingsController extends Controller
         'attendance.late_after_minutes' => ['Minutes after start counted as "late"', '10', 'scans within this many minutes of the start time count as present'],
         'attendance.checkout_after' => ['Check-out starts at', '12:00', 'before this time a second scan just says "already present"'],
         'attendance.min_gap_seconds' => ['Ignore duplicate scans (seconds)', '60', ''],
+        'attendance.early_leave_minutes' => ['Early leave threshold (minutes before shift end)', '15', 'global Tier-3 fallback when shift leaves it blank'],
+        'attendance.absent_cutoff_time' => ['Absent cutoff time', '12:00', 'teachers with no attendance after this time are finalized as absent'],
+        'attendance.min_punches' => ['Minimum punches per day', '2', '2 = requires both check-in and check-out (missing check-out marked incomplete)'],
+        'attendance.half_day_minutes' => ['Half-day threshold (worked minutes, 0 = disabled)', '0', 'worked duration below this marks half_day'],
+        'attendance.calculation_method' => ['Biometric calculation method', 'punch_state_first_in_last_out', 'punch_state_first_in_last_out (recommended) or first_in_last_out'],
+        'attendance.device_offline_minutes' => ['Biometric device offline threshold (minutes)', '10', 'device marked Offline if no heartbeat within this window'],
         'fees.late_fee_type' => ['Late fee type (monthly tuition only)', 'none', 'none = no late fee, flat = one time, per_day = for every late day'],
         'fees.late_fee_amount' => ['Late fee amount (taka)', '0', 'flat: the one-time amount; per_day: the amount per day'],
         'fees.late_grace_days' => ['Grace days', '0', 'days after the due date before the late fee starts'],
@@ -131,7 +138,7 @@ class SettingsController extends Controller
 
     public function update(Request $r)
     {
-        foreach (['attendance_start_time', 'attendance_checkout_after'] as $timeKey) {
+        foreach (['attendance_start_time', 'attendance_checkout_after', 'attendance_absent_cutoff_time'] as $timeKey) {
             if ($r->filled($timeKey)) {
                 $parsed = SchoolTime::to24h((string) $r->input($timeKey));
                 if ($parsed !== null) {
@@ -147,6 +154,15 @@ class SettingsController extends Controller
             'school_time_format' => ['nullable', Rule::in(array_keys(SchoolTime::FORMATS))],
             'attendance_start_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
             'attendance_checkout_after' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'attendance_early_leave_minutes' => 'nullable|integer|min:0|max:240',
+            'attendance_absent_cutoff_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'attendance_min_punches' => 'nullable|integer|min:1|max:10',
+            'attendance_half_day_minutes' => 'nullable|integer|min:0|max:720',
+            'attendance_calculation_method' => ['nullable', Rule::in([
+                AttendanceRuleResolver::METHOD_PUNCH_STATE,
+                AttendanceRuleResolver::METHOD_FIRST_IN_LAST_OUT,
+            ])],
+            'attendance_device_offline_minutes' => 'nullable|integer|min:1|max:1440',
             'fees_late_fee_type' => 'nullable|in:none,flat,per_day',
             'fees_late_fee_amount' => 'nullable|numeric|min:0',
             'fees_late_grace_days' => 'nullable|integer|min:0|max:365',

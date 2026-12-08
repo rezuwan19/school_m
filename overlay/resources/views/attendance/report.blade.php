@@ -113,15 +113,31 @@
   <h2>Teacher &amp; Staff attendance — <span class="num">{{ $date }}</span></h2>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>In</th><th>Out</th>@if ($isSuperAdmin)<th>Super Admin Edit</th>@endif</tr></thead>
+      <thead><tr><th>ID</th><th>Name</th><th>Shift</th><th>Status &amp; Details</th><th>In</th><th>Out</th>@if ($isSuperAdmin)<th>Super Admin Edit</th>@endif</tr></thead>
       <tbody>
       @foreach ($teachers as $row)
         @php($tRec = $row['rec'])
         @php($tStatus = $tRec?->status ?? (! empty($holiday) ? 'holiday' : 'absent'))
+        @php($tShiftName = $tRec?->shift?->name ?? $row['teacher']->attendanceShift?->name)
         <tr>
           <td><span class="uid">{{ $row['teacher']->uid }}</span></td>
           <td><strong>{{ $row['teacher']->user->name ?? '-' }}</strong></td>
-          <td><span class="tag {{ $tStatus === 'present' ? 'ok' : (in_array($tStatus, ['late', 'holiday'], true) ? 'warn' : 'bad') }}">{{ $tStatus }}</span></td>
+          <td class="mute" style="font-size:.82rem">{{ $tShiftName ?? 'Default' }}</td>
+          <td>
+            <span class="tag {{ $tStatus === 'present' ? 'ok' : (in_array($tStatus, ['late', 'holiday', 'leave', 'half_day', 'incomplete_punch'], true) ? 'warn' : 'bad') }}">{{ $tStatus }}</span>
+            @if ($tRec && $tRec->late_minutes > 0)
+              <span class="tag warn num" style="margin-left:.2rem">Late +{{ $tRec->late_minutes }}m</span>
+            @endif
+            @if ($tRec && $tRec->early_leave_minutes > 0)
+              <span class="tag warn num" style="margin-left:.2rem">Early -{{ $tRec->early_leave_minutes }}m</span>
+            @endif
+            @if ($tRec && $tRec->is_incomplete_punch && $tStatus !== 'incomplete_punch')
+              <span class="tag warn" style="margin-left:.2rem">Incomplete</span>
+            @endif
+            @if ($tRec && ($tRec->is_manual_override || $tRec->source === 'manual'))
+              <span class="tag" style="margin-left:.2rem">Manual Override</span>
+            @endif
+          </td>
           <td class="num">{{ $tRec?->check_in_at ? \App\Support\SchoolTime::fmt($tRec->check_in_at) : '-' }}</td>
           <td class="num">{{ $tRec?->check_out_at ? \App\Support\SchoolTime::fmt($tRec->check_out_at) : '-' }}</td>
           @if ($isSuperAdmin)
