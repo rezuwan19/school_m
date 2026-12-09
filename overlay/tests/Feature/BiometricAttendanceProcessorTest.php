@@ -391,7 +391,8 @@ class BiometricAttendanceProcessorTest extends TestCase
         Setting::put('school.timezone', 'Asia/Dhaka');
         Setting::put('attendance.weekly_holidays', 'fri');
         Setting::put('attendance.start_time', '08:00');
-        Setting::put('attendance.checkout_after', '14:00');
+        Setting::put('attendance.end_time', '14:00');
+        Setting::put('attendance.checkout_after', '12:00');
         Setting::put('attendance.absent_cutoff_time', '12:00');
         Setting::put('attendance.min_punches', '2');
 
@@ -485,5 +486,54 @@ class BiometricAttendanceProcessorTest extends TestCase
         // Artisan command executes cleanly
         $exit = Artisan::call('attendance:finalize-daily', ['--date' => '2026-12-08']);
         $this->assertSame(0, $exit);
+    }
+
+    public function test_barcode_scan_handles_system_absent_row_without_500_and_restores_incomplete_punch_on_checkout(): void
+    {
+        Setting::put('attendance.start_time', '09:00');
+        Setting::put('attendance.late_after_minutes', '10');
+        Setting::put('attendance.checkout_after', '12:00');
+        Setting::put('attendance.min_gap_seconds', '60');
+
+        $svc = app(\App\Services\Attendance\AttendanceService::class);
+        $tz = new \DateTimeZone('Asia/Dhaka');
+
+        // 1) Teacher marked system 'absent' with check_in_at = null -> scanning must NOT throw 500
+        $tAbsent = $this->createTeacher('Abdul Hannan', 'EMP-ABS-1');
+        Attendance::query()->create([
+            'person_type' => 'teacher',
+            'person_id' => $tAbsent->id,
+            'attendance_date' => '2026-12-09',
+            'check_in_at' => null,
+            'check_out_at' => null,
+            'status' => 'absent',
+            'source' => 'system',
+        ]);
+
+        $resIn = $svc->scan($tAbsent->uid, null, new \DateTimeImmutable('2026-12-09 12:30:00', $tz));
+        $this->assertTrue($resIn['ok']);
+        $attAbsent = Attendance::query()->where('person_type', 'teacher')->where('person_id', $tAbsent->id)->firstOrFail();
+        $this->assertSame('late', $attAbsent->status);
+        $this->assertSame('2026-12-09 12:30:00', $attAbsent->check_in_at->format('Y-m-d H:i:s'));
+
+        // 2) Teacher flagged 'incomplete_punch' scans out later -> status must restore to 'present' and is_incomplete_punch = false
+        $tInc = $this->createTeacher('Bidhan Chandra', 'EMP-INC-1');
+        Attendance::query()->create([
+            'person_type' => 'teacher',
+            'person_id' => $tInc->id,
+            'attendance_date' => '2026-12-09',
+            'check_in_at' => '2026-12-09 08:52:00',
+            'check_out_at' => null,
+            'status' => 'incomplete_punch',
+            'is_incomplete_punch' => true,
+            'source' => 'scan',
+        ]);
+
+        $resOut = $svc->scan($tInc->uid, null, new \DateTimeImmutable('2026-12-09 16:43:00', $tz));
+        $this->assertTrue($resOut['ok']);
+        $attInc = Attendance::query()->where('person_type', 'teacher')->where('person_id', $tInc->id)->firstOrFail();
+        $this->assertSame('present', $attInc->status);
+        $this->assertFalse($attInc->is_incomplete_punch);
+        $this->assertSame('2026-12-09 16:43:00', $attInc->check_out_at->format('Y-m-d H:i:s'));
     }
 }

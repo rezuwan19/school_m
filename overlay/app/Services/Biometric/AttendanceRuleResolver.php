@@ -107,8 +107,8 @@ class AttendanceRuleResolver
         $endTime = $this->firstNonEmpty([
             $teacherShift?->end_time,
             $defaultShift?->end_time,
-            Setting::get('attendance.checkout_after', '14:00'),
-        ], '14:00');
+            Setting::get('attendance.end_time', '17:00'),
+        ], '17:00');
 
         $lateAfterMinutes = max(0, (int) $this->firstNotNull([
             $teacherShift?->late_after_minutes,

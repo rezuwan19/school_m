@@ -71,25 +71,53 @@ class AttendanceService
         }
 
         $date = $now->format('Y-m-d');
-        $rec = Attendance::query()->where('person_type', $parsed['type'])->where('person_id', $p->id)->where('attendance_date', $date)->first();
+        $rec = Attendance::query()->where('person_type', $parsed['type'])->where('person_id', $p->id)->whereDate('attendance_date', $date)->first();
         $d = self::resolver()->decide(
-            $rec ? ['check_in_at' => $rec->check_in_at->format('Y-m-d H:i:s'), 'check_out_at' => $rec->check_out_at?->format('Y-m-d H:i:s')] : null,
+            ($rec && $rec->check_in_at)
+                ? ['check_in_at' => $rec->check_in_at->format('Y-m-d H:i:s'), 'check_out_at' => $rec->check_out_at?->format('Y-m-d H:i:s')]
+                : null,
             $now
         );
         $time = SchoolTime::fmt($now);
 
         switch ($d['action']) {
             case 'check_in':
-                Attendance::create([
-                    'person_type' => $parsed['type'], 'person_id' => $p->id, 'attendance_date' => $date,
-                    'check_in_at' => $now->format('Y-m-d H:i:s'), 'status' => $d['status'], 'source' => 'scan', 'scanned_by' => $by,
-                ]);
+                $inPayload = [
+                    'check_in_at' => $now->format('Y-m-d H:i:s'),
+                    'status' => $d['status'],
+                    'source' => 'scan',
+                    'scanned_by' => $by,
+                    'is_late' => $d['status'] === 'late',
+                    'is_incomplete_punch' => false,
+                ];
+                if ($rec) {
+                    $rec->update($inPayload);
+                } else {
+                    Attendance::create(array_merge([
+                        'person_type' => $parsed['type'],
+                        'person_id' => $p->id,
+                        'attendance_date' => $date,
+                    ], $inPayload));
+                }
                 $late = $d['status'] === 'late';
                 app(TelegramAlertService::class)->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_in', $d['status'], $time);
 
                 return $this->ok($late ? 'warning' : 'success', ($late ? 'Late ' : 'Present ') . $time, $name, $p->uid, $detail, $time, $photoUrl);
             case 'check_out':
-                $rec->update(['check_out_at' => $now->format('Y-m-d H:i:s')]);
+                $outPayload = [
+                    'check_out_at' => $now->format('Y-m-d H:i:s'),
+                    'is_incomplete_punch' => false,
+                ];
+                if ($rec->status === 'incomplete_punch' && $rec->check_in_at) {
+                    $inCheck = self::resolver()->decide(
+                        null,
+                        new DateTimeImmutable($rec->check_in_at->format('Y-m-d H:i:s'), $now->getTimezone())
+                    );
+                    $restoredStatus = $inCheck['status'] ?? 'present';
+                    $outPayload['status'] = $restoredStatus;
+                    $outPayload['is_late'] = $restoredStatus === 'late';
+                }
+                $rec->update($outPayload);
                 app(TelegramAlertService::class)->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_out', 'present', $time);
 
                 return $this->ok('success', 'Check-out ' . $time, $name, $p->uid, $detail, $time, $photoUrl);
@@ -146,16 +174,24 @@ class AttendanceService
             ->where('attendance_date', $date)
             ->first();
 
-        if (! $rec) {
-            Attendance::create([
-                'person_type' => $personType,
-                'person_id' => $personId,
-                'attendance_date' => $date,
+        if (! $rec || ! $rec->check_in_at) {
+            $manualPayload = [
                 'check_in_at' => $stamp,
                 'status' => 'present',
                 'source' => 'manual',
                 'scanned_by' => $by,
-            ]);
+                'is_incomplete_punch' => false,
+                'is_manual_override' => true,
+            ];
+            if ($rec) {
+                $rec->update($manualPayload);
+            } else {
+                Attendance::create(array_merge([
+                    'person_type' => $personType,
+                    'person_id' => $personId,
+                    'attendance_date' => $date,
+                ], $manualPayload));
+            }
             $this->notifyManualEvent($personType, $personId, 'check_in', SchoolTime::fmt(substr($stamp, 11, 5)));
 
             return 'Marked present.';
@@ -163,7 +199,14 @@ class AttendanceService
 
         if (! $rec->check_out_at) {
             $outTime = SchoolTime::fmt($now);
-            $rec->update(['check_out_at' => $now->format('Y-m-d H:i:s')]);
+            $outPayload = [
+                'check_out_at' => $now->format('Y-m-d H:i:s'),
+                'is_incomplete_punch' => false,
+            ];
+            if ($rec->status === 'incomplete_punch') {
+                $outPayload['status'] = $rec->is_late ? 'late' : 'present';
+            }
+            $rec->update($outPayload);
             $this->notifyManualEvent($personType, $personId, 'check_out', $outTime);
 
             return 'Checked out.';
