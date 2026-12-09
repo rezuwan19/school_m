@@ -13,30 +13,47 @@
   $methodLabels = ['cash' => 'Cash', 'bkash' => 'bKash', 'nagad' => 'Nagad', 'rocket' => 'Rocket', 'bank' => 'Bank'];
   $methodText = method_exists($p, 'methodLabel') ? $p->methodLabel() : ($methodLabels[strtolower((string) $p->method)] ?? strtoupper((string) $p->method));
   $receivedAccount = $p->received_account ?: ($p->method === 'cash' ? 'Cash Counter' : '-');
-  $rcvRole = $rcv?->teacher?->designation
-      ?: ($rcv && method_exists($rcv, 'getRoleNames') && $rcv->getRoleNames()->isNotEmpty()
-          ? ucwords(str_replace('_', ' ', $rcv->getRoleNames()->implode(', ')))
-          : 'Accountant');
-  $rcvId = $rcv?->teacher?->uid ? ($rcv->teacher->uid . ' · ' . $rcv->email) : ($rcv?->email ?? '-');
+  $collector = \App\Support\ReceiptConfig::collectorDetails($rcv);
   $schoolName = \App\Models\Setting::get('school.name', 'School');
   $schoolAddress = trim((string) \App\Models\Setting::get('school.address', ''));
   $schoolPhone = trim((string) \App\Models\Setting::get('school.phone', ''));
   $guardianPhone = $st?->guardian_phone ?: $st?->father_mobile;
   $doAutoPrint = ! empty($autoprint) || request()->boolean('autoprint');
 
-  // Admin-configurable visibility settings
+  // Admin-configurable A-to-Z visibility settings
+  $showSchoolName = \App\Support\ReceiptConfig::isVisible('receipt.show_school_name');
   $showSchoolContact = \App\Support\ReceiptConfig::isVisible('receipt.show_school_contact');
+  $showReceiptBadge = \App\Support\ReceiptConfig::isVisible('receipt.show_receipt_badge');
+  $showReceiptNo = \App\Support\ReceiptConfig::isVisible('receipt.show_receipt_no');
+  $showPaymentDatetime = \App\Support\ReceiptConfig::isVisible('receipt.show_payment_datetime');
+  $showStudentName = \App\Support\ReceiptConfig::isVisible('receipt.show_student_name');
   $showStudentBn = \App\Support\ReceiptConfig::isVisible('receipt.show_student_bn');
+  $showStudentUid = \App\Support\ReceiptConfig::isVisible('receipt.show_student_uid');
   $showAdmissionNo = \App\Support\ReceiptConfig::isVisible('receipt.show_admission_no');
+  $showClassRoll = \App\Support\ReceiptConfig::isVisible('receipt.show_class_roll');
   $showAcademicYear = \App\Support\ReceiptConfig::isVisible('receipt.show_academic_year');
   $showParents = \App\Support\ReceiptConfig::isVisible('receipt.show_parents');
   $showGuardianMobile = \App\Support\ReceiptConfig::isVisible('receipt.show_guardian_mobile');
+  $showFeeItems = \App\Support\ReceiptConfig::isVisible('receipt.show_fee_items');
+  $showBillDue = \App\Support\ReceiptConfig::isVisible('receipt.show_bill_due');
   $showOverallDue = \App\Support\ReceiptConfig::isVisible('receipt.show_overall_due');
+  $showPaidBadge = \App\Support\ReceiptConfig::isVisible('receipt.show_paid_badge');
   $showPaymentAccount = \App\Support\ReceiptConfig::isVisible('receipt.show_payment_account');
+  $showPayerPhone = \App\Support\ReceiptConfig::isVisible('receipt.show_payer_phone');
+  $showTransactionRef = \App\Support\ReceiptConfig::isVisible('receipt.show_transaction_ref');
+  $showPaymentNote = \App\Support\ReceiptConfig::isVisible('receipt.show_payment_note');
   $showReceiverDetails = \App\Support\ReceiptConfig::isVisible('receipt.show_receiver_details');
+  $showCollectorName = \App\Support\ReceiptConfig::isVisible('receipt.show_collector_name');
+  $showCollectorRole = \App\Support\ReceiptConfig::isVisible('receipt.show_collector_role');
+  $showCollectorEmpNo = \App\Support\ReceiptConfig::isVisible('receipt.show_collector_employee_no');
+  $showCollectorUid = \App\Support\ReceiptConfig::isVisible('receipt.show_collector_uid');
+  $showCollectorEmail = \App\Support\ReceiptConfig::isVisible('receipt.show_collector_email');
+  $showCollectorPhone = \App\Support\ReceiptConfig::isVisible('receipt.show_collector_phone');
+  $showCollectorEntryTime = \App\Support\ReceiptConfig::isVisible('receipt.show_collector_entry_time');
   $showBarcode = \App\Support\ReceiptConfig::isVisible('receipt.show_barcode');
   $showQr = \App\Support\ReceiptConfig::isVisible('receipt.show_qr');
   $showSignatures = \App\Support\ReceiptConfig::isVisible('receipt.show_signatures');
+  $showFooterNote = \App\Support\ReceiptConfig::isVisible('receipt.show_footer_note');
   $footerNote = \App\Support\ReceiptConfig::footerNote();
 
   $vUrl = $verifyUrl ?? \App\Support\ReceiptConfig::verificationUrl($receiptNo, false);
@@ -185,98 +202,117 @@
 
 <div class="ticket" id="receiptTicket">
   {{-- 1. School header --}}
-  <div class="c">
-    <div class="school">{{ $schoolName }}</div>
-    @if ($showSchoolContact)
-      @if ($schoolAddress !== '')<div class="school-sub">{{ $schoolAddress }}</div>@endif
-      @if ($schoolPhone !== '')<div class="school-sub">Phone: {{ $schoolPhone }}</div>@endif
-    @endif
-    <div class="badge">GUARDIAN FEE RECEIPT</div>
-  </div>
-  <hr class="hr">
+  @if ($showSchoolName || $showSchoolContact || $showReceiptBadge)
+    <div class="c">
+      @if ($showSchoolName)<div class="school">{{ $schoolName }}</div>@endif
+      @if ($showSchoolContact)
+        @if ($schoolAddress !== '')<div class="school-sub">{{ $schoolAddress }}</div>@endif
+        @if ($schoolPhone !== '')<div class="school-sub">Phone: {{ $schoolPhone }}</div>@endif
+      @endif
+      @if ($showReceiptBadge)<div class="badge">GUARDIAN FEE RECEIPT</div>@endif
+    </div>
+    <hr class="hr">
+  @endif
 
   {{-- 2. Receipt metadata --}}
-  <table class="kv">
-    <tr><td class="k">Receipt No.</td><td class="v"><strong>{{ $receiptNo }}</strong></td></tr>
-    <tr><td class="k">Date &amp; Time</td><td class="v">{{ $paidLocal ? $paidLocal->format('d M Y') : '-' }} {{ \App\Support\SchoolTime::fmt($p->paid_at) }}</td></tr>
-  </table>
-  <hr class="hr">
+  @if ($showReceiptNo || $showPaymentDatetime)
+    <table class="kv">
+      @if ($showReceiptNo)<tr><td class="k">Receipt No.</td><td class="v"><strong>{{ $receiptNo }}</strong></td></tr>@endif
+      @if ($showPaymentDatetime)<tr><td class="k">Date &amp; Time</td><td class="v">{{ $paidLocal ? $paidLocal->format('d M Y') : '-' }} {{ \App\Support\SchoolTime::fmt($p->paid_at) }}</td></tr>@endif
+    </table>
+    <hr class="hr">
+  @endif
 
   {{-- 3. Student & guardian --}}
-  <div class="sec-title">Student &amp; Guardian</div>
-  <table class="kv">
-    <tr><td class="k">Student</td><td class="v"><strong>{{ $st?->name ?? '-' }}</strong>@if ($showStudentBn && $st?->name_bn)<br>{{ $st->name_bn }}@endif</td></tr>
-    <tr><td class="k">Student ID</td><td class="v"><strong>{{ $st?->uid ?? '-' }}</strong></td></tr>
-    @if ($showAdmissionNo && $st?->admission_no)<tr><td class="k">Admission No.</td><td class="v">{{ $st->admission_no }}</td></tr>@endif
-    @if ($showAcademicYear && $enr?->academicYear?->name)<tr><td class="k">Academic Year</td><td class="v">{{ $enr->academicYear->name }}</td></tr>@endif
-    <tr><td class="k">Class/Section</td><td class="v">{{ $enr?->section?->label() ?? '-' }}</td></tr>
-    <tr><td class="k">Roll No.</td><td class="v"><strong>{{ $enr?->roll_no ?? '-' }}</strong></td></tr>
-    @if ($showAcademicYear && $enr?->studyGroup?->name)<tr><td class="k">Group</td><td class="v">{{ $enr->studyGroup->name }}</td></tr>@endif
-    @if ($showAcademicYear && $enr?->shift)<tr><td class="k">Shift</td><td class="v">{{ $enr->shift }}</td></tr>@endif
-    @if ($showParents)
-      <tr><td class="k">Father</td><td class="v">{{ $st?->father_name ?: '-' }}</td></tr>
-      <tr><td class="k">Mother</td><td class="v">{{ $st?->mother_name ?: '-' }}</td></tr>
-    @endif
-    @if ($showGuardianMobile)
-      <tr><td class="k">Guardian Mobile</td><td class="v">{{ $guardianPhone ?: '-' }}</td></tr>
-    @endif
-  </table>
-  <hr class="hr">
+  @if ($showStudentName || $showStudentBn || $showStudentUid || $showAdmissionNo || $showClassRoll || $showAcademicYear || $showParents || $showGuardianMobile)
+    <div class="sec-title">Student &amp; Guardian</div>
+    <table class="kv">
+      @if ($showStudentName || ($showStudentBn && $st?->name_bn))
+        <tr><td class="k">Student</td><td class="v">@if ($showStudentName)<strong>{{ $st?->name ?? '-' }}</strong>@endif @if ($showStudentBn && $st?->name_bn)@if ($showStudentName)<br>@endif{{ $st->name_bn }}@endif</td></tr>
+      @endif
+      @if ($showStudentUid)<tr><td class="k">Student ID</td><td class="v"><strong>{{ $st?->uid ?? '-' }}</strong></td></tr>@endif
+      @if ($showAdmissionNo && $st?->admission_no)<tr><td class="k">Admission No.</td><td class="v">{{ $st->admission_no }}</td></tr>@endif
+      @if ($showAcademicYear && $enr?->academicYear?->name)<tr><td class="k">Academic Year</td><td class="v">{{ $enr->academicYear->name }}</td></tr>@endif
+      @if ($showClassRoll)
+        <tr><td class="k">Class/Section</td><td class="v">{{ $enr?->section?->label() ?? '-' }}</td></tr>
+        <tr><td class="k">Roll No.</td><td class="v"><strong>{{ $enr?->roll_no ?? '-' }}</strong></td></tr>
+      @endif
+      @if ($showAcademicYear && $enr?->studyGroup?->name)<tr><td class="k">Group</td><td class="v">{{ $enr->studyGroup->name }}</td></tr>@endif
+      @if ($showAcademicYear && $enr?->shift)<tr><td class="k">Shift</td><td class="v">{{ $enr->shift }}</td></tr>@endif
+      @if ($showParents)
+        <tr><td class="k">Father</td><td class="v">{{ $st?->father_name ?: '-' }}</td></tr>
+        <tr><td class="k">Mother</td><td class="v">{{ $st?->mother_name ?: '-' }}</td></tr>
+      @endif
+      @if ($showGuardianMobile)
+        <tr><td class="k">Guardian Mobile</td><td class="v">{{ $guardianPhone ?: '-' }}</td></tr>
+      @endif
+    </table>
+    <hr class="hr">
+  @endif
 
   {{-- 4. Itemized fees --}}
-  <div class="sec-title">Fee Details</div>
-  <table class="items">
-    <thead><tr><th>Item</th><th class="n">Paid</th><th class="n">Due</th></tr></thead>
-    <tbody>
-    @foreach ($receiptItems as $item)
-      @php($pay = $item['payment'])
-      @php($sum = $item['summary'])
-      <tr>
-        <td>
-          <strong>{{ $pay->invoice?->title }}</strong>
-          <div class="small">{{ $pay->invoice?->typeLabel() }}@if ($receiptItems->count() > 1) · {{ $pay->receipt_no }}@endif</div>
-          @if ((float) ($sum['late_fee'] ?? 0) > 0)<div class="small">+ Late fee ৳ {{ number_format($sum['late_fee'], 2) }}</div>@endif
-          @if ((float) ($sum['waived'] ?? 0) > 0)<div class="small">− Waived ৳ {{ number_format($sum['waived'], 2) }}</div>@endif
-        </td>
-        <td class="n"><strong>৳ {{ number_format($pay->amount, 2) }}</strong></td>
-        <td class="n">৳ {{ number_format($sum['due'] ?? 0, 2) }}</td>
-      </tr>
-    @endforeach
-    </tbody>
-  </table>
+  @if ($showFeeItems)
+    <div class="sec-title">Fee Details</div>
+    <table class="items">
+      <thead><tr><th>Item</th><th class="n">Paid</th><th class="n">Due</th></tr></thead>
+      <tbody>
+      @foreach ($receiptItems as $item)
+        @php($pay = $item['payment'])
+        @php($sum = $item['summary'])
+        <tr>
+          <td>
+            <strong>{{ $pay->invoice?->title }}</strong>
+            <div class="small">{{ $pay->invoice?->typeLabel() }}@if ($receiptItems->count() > 1) · {{ $pay->receipt_no }}@endif</div>
+            @if ((float) ($sum['late_fee'] ?? 0) > 0)<div class="small">+ Late fee ৳ {{ number_format($sum['late_fee'], 2) }}</div>@endif
+            @if ((float) ($sum['waived'] ?? 0) > 0)<div class="small">− Waived ৳ {{ number_format($sum['waived'], 2) }}</div>@endif
+          </td>
+          <td class="n"><strong>৳ {{ number_format($pay->amount, 2) }}</strong></td>
+          <td class="n">৳ {{ number_format($sum['due'] ?? 0, 2) }}</td>
+        </tr>
+      @endforeach
+      </tbody>
+    </table>
+  @endif
 
   {{-- 5. Totals --}}
   <div class="total-box"><span>TOTAL PAID NOW</span><span>৳ {{ number_format($grandTotal, 2) }}</span></div>
-  <div class="row"><span>Remaining Balance (This Bill)</span><span class="n">৳ {{ number_format($totalRemaining, 2) }}</span></div>
+  @if ($showBillDue)
+    <div class="row"><span>Remaining Balance (This Bill)</span><span class="n">৳ {{ number_format($totalRemaining, 2) }}</span></div>
+  @endif
   @if ($showOverallDue)
     <div class="row"><span>Overall Student Due</span><span class="n">৳ {{ number_format($overallDue, 2) }}</span></div>
   @endif
-  @if ($overallDue <= 0.004)
+  @if ($showPaidBadge && $overallDue <= 0.004)
     <div class="c" style="margin-top:4px"><span class="paid-tag">NO DUE / PAID IN FULL</span></div>
   @endif
   <hr class="hr">
 
   {{-- 6. Payment method & account --}}
-  @if ($showPaymentAccount)
+  @if ($showPaymentAccount || ($showPayerPhone && ! empty($p->payer_phone)) || ($showTransactionRef && ! empty($p->transaction_ref)) || ($showPaymentNote && ! empty($p->note)))
     <div class="sec-title">Payment Method &amp; Account</div>
     <table class="kv">
-      <tr><td class="k">Method</td><td class="v"><strong>{{ $methodText }}</strong></td></tr>
-      <tr><td class="k">Received Account</td><td class="v">{{ $receivedAccount }}</td></tr>
-      @if (! empty($p->payer_phone))<tr><td class="k">Sender / Payer No.</td><td class="v">{{ $p->payer_phone }}</td></tr>@endif
-      @if (! empty($p->transaction_ref))<tr><td class="k">TrxID / Ref</td><td class="v"><strong>{{ $p->transaction_ref }}</strong></td></tr>@endif
-      @if (! empty($p->note))<tr><td class="k">Note</td><td class="v">{{ $p->note }}</td></tr>@endif
+      @if ($showPaymentAccount)
+        <tr><td class="k">Method</td><td class="v"><strong>{{ $methodText }}</strong></td></tr>
+        <tr><td class="k">Received Account</td><td class="v">{{ $receivedAccount }}</td></tr>
+      @endif
+      @if ($showPayerPhone && ! empty($p->payer_phone))<tr><td class="k">Sender / Payer No.</td><td class="v">{{ $p->payer_phone }}</td></tr>@endif
+      @if ($showTransactionRef && ! empty($p->transaction_ref))<tr><td class="k">TrxID / Ref</td><td class="v"><strong>{{ $p->transaction_ref }}</strong></td></tr>@endif
+      @if ($showPaymentNote && ! empty($p->note))<tr><td class="k">Note</td><td class="v">{{ $p->note }}</td></tr>@endif
     </table>
     <hr class="hr">
   @endif
 
-  {{-- 7. Collected by --}}
-  @if ($showReceiverDetails)
+  {{-- 7. Collected by (with individual staff field variations) --}}
+  @if ($showReceiverDetails && ($showCollectorName || $showCollectorRole || $showCollectorEmpNo || $showCollectorUid || $showCollectorEmail || $showCollectorPhone || $showCollectorEntryTime))
     <div class="sec-title">Collected By</div>
     <table class="kv">
-      <tr><td class="k">Received By</td><td class="v"><strong>{{ $rcv?->name ?? 'System' }}</strong></td></tr>
-      <tr><td class="k">Role</td><td class="v">{{ $rcvRole }}</td></tr>
-      <tr><td class="k">Account / ID</td><td class="v">{{ $rcvId }}</td></tr>
-      <tr><td class="k">Entry Time</td><td class="v">{{ $paidLocal ? $paidLocal->format('Y-m-d') : '-' }} {{ \App\Support\SchoolTime::fmt($p->paid_at) }}</td></tr>
+      @if ($showCollectorName)<tr><td class="k">Received By</td><td class="v"><strong>{{ $collector['name'] }}</strong></td></tr>@endif
+      @if ($showCollectorRole)<tr><td class="k">Role</td><td class="v">{{ $collector['role'] }}</td></tr>@endif
+      @if ($showCollectorEmpNo && $collector['employee_no'])<tr><td class="k">Employee No.</td><td class="v">{{ $collector['employee_no'] }}</td></tr>@endif
+      @if ($showCollectorUid && $collector['uid'])<tr><td class="k">Staff ID</td><td class="v">{{ $collector['uid'] }}</td></tr>@endif
+      @if ($showCollectorEmail && $collector['email'])<tr><td class="k">Email</td><td class="v">{{ $collector['email'] }}</td></tr>@endif
+      @if ($showCollectorPhone && $collector['phone'])<tr><td class="k">Phone</td><td class="v">{{ $collector['phone'] }}</td></tr>@endif
+      @if ($showCollectorEntryTime)<tr><td class="k">Entry Time</td><td class="v">{{ $paidLocal ? $paidLocal->format('Y-m-d') : '-' }} {{ \App\Support\SchoolTime::fmt($p->paid_at) }}</td></tr>@endif
     </table>
     <hr class="hr">
   @endif
@@ -307,7 +343,9 @@
       <div>Receiver Signature</div>
     </div>
   @endif
-  <div class="thanks">{{ $footerNote }}</div>
+  @if ($showFooterNote)
+    <div class="thanks">{{ $footerNote }}</div>
+  @endif
   <div class="feed"></div>
 </div>
 

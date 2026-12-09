@@ -117,7 +117,22 @@
         @if (! empty($p->transaction_ref))<tr><th>TrxID / Ref</th><td><strong>{{ $p->transaction_ref }}</strong></td></tr>@endif
       @endif
       @if (\App\Support\ReceiptConfig::isVisible('receipt.show_receiver_details'))
-        <tr><th>Received By</th><td><strong>{{ $receiver?->name ?? 'System' }}</strong> ({{ $rcvRole }})</td></tr>
+        @php($col = \App\Support\ReceiptConfig::collectorDetails($receiver))
+        @if (\App\Support\ReceiptConfig::isVisible('receipt.show_collector_name'))
+          <tr><th>Received By</th><td><strong>{{ $col['name'] }}</strong></td></tr>
+        @endif
+        @if (\App\Support\ReceiptConfig::isVisible('receipt.show_collector_role'))
+          <tr><th>Designation / Role</th><td>{{ $col['role'] }}</td></tr>
+        @endif
+        @if (\App\Support\ReceiptConfig::isVisible('receipt.show_collector_employee_no') && $col['employee_no'])
+          <tr><th>Employee No.</th><td>{{ $col['employee_no'] }}</td></tr>
+        @endif
+        @if (\App\Support\ReceiptConfig::isVisible('receipt.show_collector_uid') && $col['uid'])
+          <tr><th>Staff ID</th><td>{{ $col['uid'] }}</td></tr>
+        @endif
+        @if (\App\Support\ReceiptConfig::isVisible('receipt.show_collector_phone') && $col['phone'])
+          <tr><th>Collector Phone</th><td>{{ $col['phone'] }}</td></tr>
+        @endif
       @endif
     </table>
   </div>

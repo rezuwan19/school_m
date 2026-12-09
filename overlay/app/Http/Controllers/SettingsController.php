@@ -68,6 +68,9 @@ class SettingsController extends Controller
         foreach (self::FIELDS as $k => [, $d]) {
             $values[$k] = Setting::get($k, $d);
         }
+        foreach (ReceiptConfig::VISIBLE_FIELDS as $rk => $rMeta) {
+            $values[$rk] = Setting::get($rk, $rMeta['default']);
+        }
 
         return view('settings', [
             'fields' => self::FIELDS,
@@ -76,6 +79,7 @@ class SettingsController extends Controller
             'timeFormats' => SchoolTime::FORMATS,
             'academicYears' => AcademicYear::orderByDesc('starts_on')->get(),
             'receiptVisibleFields' => ReceiptConfig::VISIBLE_FIELDS,
+            'receiptGroupedFields' => ReceiptConfig::groupedFields(),
             'receiptDomainPreview' => ReceiptConfig::verificationUrl('B000042', ReceiptConfig::qrDirectPdf()),
         ]);
     }
@@ -185,9 +189,17 @@ class SettingsController extends Controller
             'telegram_notice_chat_id' => 'nullable|string|max:200',
         ]);
 
+        $allSaveFields = [];
+        foreach (self::FIELDS as $k => [, $defaultVal]) {
+            $allSaveFields[$k] = $defaultVal;
+        }
+        foreach (ReceiptConfig::VISIBLE_FIELDS as $rk => $rMeta) {
+            $allSaveFields[$rk] = $rMeta['default'];
+        }
+
         $oldDiff = [];
         $newDiff = [];
-        foreach (self::FIELDS as $k => [, $defaultVal]) {
+        foreach ($allSaveFields as $k => $defaultVal) {
             $input = str_replace('.', '_', $k);
             if ($r->has($input)) {
                 $beforeVal = (string) Setting::get($k, $defaultVal);

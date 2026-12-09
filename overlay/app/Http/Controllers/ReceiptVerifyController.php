@@ -51,43 +51,44 @@ class ReceiptVerifyController extends Controller
         $showMobile = ReceiptConfig::isVisible('receipt.show_guardian_mobile');
         $showOverallDue = ReceiptConfig::isVisible('receipt.show_overall_due');
         $showPayAcc = ReceiptConfig::isVisible('receipt.show_payment_account');
+        $collector = ReceiptConfig::collectorDetails($rcv);
         $showReceiver = ReceiptConfig::isVisible('receipt.show_receiver_details');
-
-        $rcvRole = $rcv?->teacher?->designation
-            ?: ($rcv && method_exists($rcv, 'getRoleNames') && $rcv->getRoleNames()->isNotEmpty()
-                ? ucwords(str_replace('_', ' ', $rcv->getRoleNames()->implode(', ')))
-                : 'Accountant');
-        $rcvId = $rcv?->teacher?->uid ? ($rcv->teacher->uid . ' - ' . $rcv->email) : ($rcv?->email ?? '-');
+        $collectorIdParts = array_filter([
+            ReceiptConfig::isVisible('receipt.show_collector_employee_no') ? ($collector['employee_no'] ? 'Emp: ' . $collector['employee_no'] : null) : null,
+            ReceiptConfig::isVisible('receipt.show_collector_uid') ? $collector['uid'] : null,
+            ReceiptConfig::isVisible('receipt.show_collector_email') ? $collector['email'] : null,
+            ReceiptConfig::isVisible('receipt.show_collector_phone') ? $collector['phone'] : null,
+        ]);
 
         $binary = SimpleReceiptPdf::render([
-            'school_name' => (string) Setting::get('school.name', 'School'),
+            'school_name' => ReceiptConfig::isVisible('receipt.show_school_name') ? (string) Setting::get('school.name', 'School') : '',
             'school_address' => $showContact ? trim((string) Setting::get('school.address', '')) : null,
             'school_phone' => $showContact ? trim((string) Setting::get('school.phone', '')) : null,
-            'receipt_no' => $data['receiptNo'],
-            'date_time' => ($paidLocal ? $paidLocal->format('d M Y') : '-') . ' ' . SchoolTime::fmt($p->paid_at),
-            'student_name' => (string) ($st?->name ?? '-'),
-            'student_uid' => (string) ($st?->uid ?? '-'),
+            'receipt_no' => ReceiptConfig::isVisible('receipt.show_receipt_no') ? $data['receiptNo'] : '',
+            'date_time' => ReceiptConfig::isVisible('receipt.show_payment_datetime') ? (($paidLocal ? $paidLocal->format('d M Y') : '-') . ' ' . SchoolTime::fmt($p->paid_at)) : '',
+            'student_name' => ReceiptConfig::isVisible('receipt.show_student_name') ? (string) ($st?->name ?? '-') : '',
+            'student_uid' => ReceiptConfig::isVisible('receipt.show_student_uid') ? (string) ($st?->uid ?? '-') : '',
             'admission_no' => $showAdm ? ($st?->admission_no ?: null) : null,
             'academic_year' => $showYear ? ($enr?->academicYear?->name ?: null) : null,
-            'class_section' => (string) ($enr?->section?->label() ?? '-'),
-            'roll_no' => (string) ($enr?->roll_no ?? '-'),
+            'class_section' => ReceiptConfig::isVisible('receipt.show_class_roll') ? (string) ($enr?->section?->label() ?? '-') : '',
+            'roll_no' => ReceiptConfig::isVisible('receipt.show_class_roll') ? (string) ($enr?->roll_no ?? '-') : '',
             'father_name' => $showParents ? ($st?->father_name ?: '-') : null,
             'mother_name' => $showParents ? ($st?->mother_name ?: '-') : null,
             'guardian_mobile' => $showMobile ? ($st?->guardian_phone ?: $st?->father_mobile ?: '-') : null,
-            'items' => $items,
+            'items' => ReceiptConfig::isVisible('receipt.show_fee_items') ? $items : [],
             'total_paid' => number_format((float) $data['grandTotal'], 2),
-            'bill_due' => number_format((float) $data['totalRemaining'], 2),
+            'bill_due' => ReceiptConfig::isVisible('receipt.show_bill_due') ? number_format((float) $data['totalRemaining'], 2) : '0.00',
             'overall_due' => $showOverallDue ? number_format((float) $data['studentOverallDue'], 2) : null,
             'method' => $showPayAcc ? $p->methodLabel() : null,
             'received_account' => $showPayAcc ? ($p->received_account ?: ($p->method === 'cash' ? 'Cash Counter' : '-')) : null,
-            'payer_phone' => $showPayAcc ? ($p->payer_phone ?: null) : null,
-            'transaction_ref' => $showPayAcc ? ($p->transaction_ref ?: null) : null,
-            'note' => $p->note ?: null,
-            'receiver_name' => $showReceiver ? ($rcv?->name ?? 'System') : null,
-            'receiver_role' => $showReceiver ? $rcvRole : null,
-            'receiver_id' => $showReceiver ? $rcvId : null,
+            'payer_phone' => ReceiptConfig::isVisible('receipt.show_payer_phone') ? ($p->payer_phone ?: null) : null,
+            'transaction_ref' => ReceiptConfig::isVisible('receipt.show_transaction_ref') ? ($p->transaction_ref ?: null) : null,
+            'note' => ReceiptConfig::isVisible('receipt.show_payment_note') ? ($p->note ?: null) : null,
+            'receiver_name' => ($showReceiver && ReceiptConfig::isVisible('receipt.show_collector_name')) ? $collector['name'] : null,
+            'receiver_role' => ($showReceiver && ReceiptConfig::isVisible('receipt.show_collector_role')) ? $collector['role'] : null,
+            'receiver_id' => ($showReceiver && $collectorIdParts !== []) ? implode(' | ', $collectorIdParts) : null,
             'verify_url' => $data['verifyUrl'],
-            'footer_note' => ReceiptConfig::footerNote(),
+            'footer_note' => ReceiptConfig::isVisible('receipt.show_footer_note') ? ReceiptConfig::footerNote() : '',
         ]);
 
         $safeNo = preg_replace('/[^A-Za-z0-9\-_]/', '', $data['receiptNo']) ?: 'receipt';

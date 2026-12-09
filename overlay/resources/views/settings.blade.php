@@ -144,16 +144,29 @@
       <input id="setting_receipt_footer_note" name="receipt_footer_note" value="{{ $values['receipt.footer_note'] ?? 'Computer generated official receipt — Thank you!' }}" style="width:100%">
     </div>
 
-    <div style="margin-top:.9rem">
-      <div style="font-weight:600;font-size:.86rem;margin-bottom:.45rem">Select Fields to Show on Money Receipt:</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.45rem .85rem">
-        @foreach ($receiptVisibleFields ?? [] as $rKey => $rMeta)
-          @php($rInput = str_replace('.', '_', $rKey))
-          <label class="check-label" style="font-size:.86rem">
-            <input type="hidden" name="{{ $rInput }}" value="0">
-            <input type="checkbox" name="{{ $rInput }}" value="1" @checked(($values[$rKey] ?? $rMeta['default']) === '1')>
-            <span>{{ $rMeta['label'] }}</span>
-          </label>
+    <div style="margin-top:.95rem">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem">
+        <div style="font-weight:600;font-size:.88rem">Select A-to-Z Fields to Show on Money Receipt (POS, Verify Page &amp; PDF):</div>
+        <div style="display:flex;gap:.35rem">
+          <button type="button" class="sec sm" onclick="document.querySelectorAll('#receipt-settings input[type=checkbox]').forEach(c => c.checked = true)">Select All</button>
+          <button type="button" class="sec sm" onclick="document.querySelectorAll('#receipt-settings input[type=checkbox]').forEach(c => c.checked = c.dataset.default === '1')">Reset Defaults</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:.75rem">
+        @foreach (($receiptGroupedFields ?? []) as $groupName => $groupFields)
+          <div style="background:rgba(255,255,255,.55);border:1px solid rgba(0,0,0,.08);border-radius:10px;padding:.65rem .75rem">
+            <div style="font-weight:700;font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;margin-bottom:.45rem;opacity:.75">{{ $groupName }}</div>
+            <div style="display:flex;flex-direction:column;gap:.35rem">
+              @foreach ($groupFields as $rKey => $rMeta)
+                @php($rInput = str_replace('.', '_', $rKey))
+                <label class="check-label" style="font-size:.84rem">
+                  <input type="hidden" name="{{ $rInput }}" value="0">
+                  <input type="checkbox" name="{{ $rInput }}" value="1" data-default="{{ $rMeta['default'] }}" @checked(($values[$rKey] ?? $rMeta['default']) === '1')>
+                  <span>{{ $rMeta['label'] }}</span>
+                </label>
+              @endforeach
+            </div>
+          </div>
         @endforeach
       </div>
     </div>
