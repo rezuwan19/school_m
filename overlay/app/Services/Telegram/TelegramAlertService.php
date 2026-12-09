@@ -202,7 +202,7 @@ class TelegramAlertService
         $holiday = (new HolidayCalendar())->forDate($date);
         $year = AcademicYear::current();
 
-        $activeTeachers = Teacher::with('user')->where('status', 'active')->get();
+        $activeTeachers = Teacher::attendanceTracked()->with('user')->where('status', 'active')->get();
         $teacherRecs = Attendance::query()
             ->where('person_type', 'teacher')
             ->whereDate('attendance_date', $date)

@@ -390,6 +390,7 @@ class BiometricAttendanceProcessor
         $isHoliday = $this->holidays->isHoliday($dateStr);
 
         $teachers = Teacher::query()
+            ->attendanceTracked()
             ->with('attendanceShift')
             ->where('is_active', true)
             ->where('status', 'active')

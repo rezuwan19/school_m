@@ -9,7 +9,7 @@ use Spatie\Permission\PermissionRegistrar;
 class StaffRoleService
 {
     /** Roles that are NEVER part of the Staff directory (separate portals/creators). */
-    public const EXCLUDED_FROM_STAFF = ['super_admin', 'principal', 'student', 'guardian'];
+    public const EXCLUDED_FROM_STAFF = ['super_admin', 'principal', 'attendance_scanner', 'student', 'guardian'];
 
     /** Teaching roles inside Staff. */
     public const TEACHING_ROLES = [
@@ -26,10 +26,6 @@ class StaffRoleService
         'accountant' => [
             'label' => 'Accountant',
             'subtitle' => 'Fee structures, invoicing, cash collection & reports',
-        ],
-        'attendance_scanner' => [
-            'label' => 'Attendance Scanner (Gate Kiosk)',
-            'subtitle' => 'Dedicated gate barcode scanner account',
         ],
     ];
 

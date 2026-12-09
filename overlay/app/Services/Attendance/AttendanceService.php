@@ -60,6 +60,9 @@ class AttendanceService
         if (! $active) {
             return $this->fail('error', 'This person is no longer active (Left): ' . $name, $name, $p->uid, $detail, $photoUrl);
         }
+        if ($parsed['type'] === 'teacher' && $p->isAttendanceExempt()) {
+            return $this->fail('warning', 'Attendance tracking is not required for dedicated scanner/kiosk accounts: ' . $name, $name, $p->uid, $detail, $photoUrl);
+        }
 
         if ($by !== null) {
             $actor = User::with('roles', 'teacher')->find($by);

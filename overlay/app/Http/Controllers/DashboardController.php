@@ -32,7 +32,7 @@ class DashboardController extends Controller
         }
 
         $activeStudents = Student::where('status', 'active')->count();
-        $activeTeachers = Teacher::where('status', 'active')->count();
+        $activeTeachers = Teacher::attendanceTracked()->where('status', 'active')->count();
 
         $todayAtt = Attendance::where('person_type', 'student')
             ->where('attendance_date', $todayStr)
@@ -172,7 +172,7 @@ class DashboardController extends Controller
         if ($isLeadership) {
             $roleSvc = app(StaffRoleService::class);
             $canSeeHead = $user->hasAnyRole(['super_admin', 'principal']);
-            $staffModels = Teacher::with('user.roles')
+            $staffModels = Teacher::attendanceTracked()->with('user.roles')
                 ->where('status', 'active')
                 ->whereDoesntHave('user.roles', fn ($rq) => $rq->whereIn('name', StaffRoleService::EXCLUDED_FROM_STAFF))
                 ->when(! $canSeeHead, fn ($q) => $q->whereDoesntHave('user.roles', fn ($rq) => $rq->where('name', 'head_teacher')))

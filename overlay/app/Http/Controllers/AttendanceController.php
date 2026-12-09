@@ -59,7 +59,7 @@ class AttendanceController extends Controller
 
         $holiday = $cal->forDate($today);
         $activeStudents = Student::where('status', 'active')->count();
-        $activeTeachers = Teacher::where('status', 'active')->count();
+        $activeTeachers = Teacher::attendanceTracked()->where('status', 'active')->count();
         $studentPresent = $records->where('person_type', 'student')->count();
         $teacherPresent = $records->where('person_type', 'teacher')->count();
         $checkedOut = $records->whereNotNull('check_out_at')->count();
@@ -126,7 +126,7 @@ class AttendanceController extends Controller
         $teachers = collect();
         if ($canSeeAll) {
             $canSeeHead = $u->hasAnyRole(['super_admin', 'principal']);
-            $teacherModels = Teacher::with(['user.roles', 'attendanceShift'])
+            $teacherModels = Teacher::attendanceTracked()->with(['user.roles', 'attendanceShift'])
                 ->where('status', 'active')
                 ->when(! $canSeeHead, fn ($q) => $q->whereDoesntHave('user.roles', fn ($rq) => $rq->where('name', 'head_teacher')))
                 ->get();
@@ -299,7 +299,7 @@ class AttendanceController extends Controller
         $fallback = $holiday ? 'holiday' : 'absent';
         $canSeeHeadmaster = $u->hasAnyRole(['super_admin', 'principal']);
 
-        $teacherModels = Teacher::with(['user.roles', 'sectionsHeaded.schoolClass'])
+        $teacherModels = Teacher::attendanceTracked()->with(['user.roles', 'sectionsHeaded.schoolClass'])
             ->where('status', 'active')
             ->when(! $canSeeHeadmaster, fn ($q) => $q->whereDoesntHave('user.roles', fn ($rq) => $rq->where('name', 'head_teacher')))
             ->get()

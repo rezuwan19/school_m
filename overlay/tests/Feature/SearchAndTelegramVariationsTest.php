@@ -145,4 +145,55 @@ class SearchAndTelegramVariationsTest extends TestCase
             ->assertSee('Telegram Attendance Scope (Teachers / Students / Both)')
             ->assertSee('Teachers &amp; Staff Only', false);
     }
+
+    public function test_dedicated_attendance_scanner_is_exempt_from_attendance_while_peon_with_scanner_permission_keeps_attendance(): void
+    {
+        Permission::findOrCreate('attendance.scan');
+        $scannerRole = Role::findOrCreate('attendance_scanner');
+        $scannerRole->givePermissionTo('attendance.scan');
+        $peonRole = Role::findOrCreate('peon');
+
+        $reg = new PersonRegistry();
+
+        // 1) Even if an attendance_scanner account has a teachers row, it must NEVER be tracked for attendance
+        [$scannerUser, $scannerTeacher] = $reg->hireTeacher(
+            ['name' => 'Gate Kiosk PC', 'email' => 'kiosk@school.test', 'password' => 'Secret123!'],
+            ['employee_no' => 'KIOSK-01', 'designation' => 'Attendance Scanner']
+        );
+        $scannerUser->syncRoles([$scannerRole]);
+
+        // 2) Peon granted direct attendance.scan permission keeps normal attendance + gets scanner access
+        [$peonUser, $peonTeacher] = $reg->hireTeacher(
+            ['name' => 'Karim Peon', 'email' => 'peon@school.test', 'password' => 'Secret123!'],
+            ['employee_no' => 'PEON-01', 'designation' => 'Peon']
+        );
+        $peonUser->syncRoles([$peonRole]);
+        $peonUser->givePermissionTo('attendance.scan');
+
+        // Finalizer marks Peon absent (after cutoff), but NEVER creates an absent record for Gate Kiosk PC
+        $processor = app(\App\Services\Biometric\BiometricAttendanceProcessor::class);
+        $counts = $processor->finalizeDaily('2026-12-09', \Carbon\CarbonImmutable::parse('2026-12-09 15:00:00', 'Asia/Dhaka'));
+        $this->assertSame(1, $counts['absent']);
+
+        $this->assertDatabaseMissing('attendances', [
+            'person_type' => 'teacher',
+            'person_id' => $scannerTeacher->id,
+        ]);
+        $this->assertDatabaseHas('attendances', [
+            'person_type' => 'teacher',
+            'person_id' => $peonTeacher->id,
+            'status' => 'absent',
+        ]);
+
+        // Scanning Gate Kiosk PC UID is safely rejected as attendance-exempt
+        $scanSvc = app(\App\Services\Attendance\AttendanceService::class);
+        $res = $scanSvc->scan($scannerTeacher->uid);
+        $this->assertFalse($res['ok']);
+        $this->assertStringContainsString('not required', $res['message']);
+
+        // Peon with attendance.scan permission can open the scanner kiosk page
+        $this->actingAs($peonUser)
+            ->get(route('attendance.kiosk'))
+            ->assertOk();
+    }
 }

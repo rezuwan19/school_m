@@ -12,6 +12,9 @@ class Teacher extends Model
 
     public const UID_PREFIX = 'T';
 
+    /** Dedicated kiosk/scanner or non-staff roles exempt from daily attendance tracking. */
+    public const ATTENDANCE_EXEMPT_ROLES = ['attendance_scanner', 'super_admin', 'principal'];
+
     protected $guarded = [];
 
     protected $casts = [
@@ -96,6 +99,16 @@ class Teacher extends Model
     public function leaves()
     {
         return $this->hasMany(TeacherLeave::class);
+    }
+
+    public function scopeAttendanceTracked($query)
+    {
+        return $query->whereDoesntHave('user.roles', fn ($rq) => $rq->whereIn('name', self::ATTENDANCE_EXEMPT_ROLES));
+    }
+
+    public function isAttendanceExempt(): bool
+    {
+        return (bool) $this->user?->hasAnyRole(self::ATTENDANCE_EXEMPT_ROLES);
     }
 
     public function photoDocument(): ?TeacherDocument
