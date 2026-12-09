@@ -20,9 +20,11 @@ class SettingsController extends Controller
         'school.phone' => ['School contact phone', '', 'printed on receipts'],
         'school.timezone' => ['Timezone', 'Asia/Dhaka', 'default Asia/Dhaka (UTC+06:00)'],
         'school.time_format' => ['Time format', '12h', '12h = AM / PM (e.g. 08:00 AM, 01:30 PM)'],
-        'attendance.start_time' => ['School start time', '08:00', 'displayed & entered in 12-hour AM/PM'],
+        'attendance.start_time' => ['School start time', '09:00', 'must arrive on or before this time (+ grace minutes)'],
+        'attendance.end_time' => ['School closing / end time', '16:00', 'perfect departure time; leaving earlier triggers Early Leave'],
         'attendance.late_after_minutes' => ['Minutes after start counted as "late"', '10', 'scans within this many minutes of the start time count as present'],
-        'attendance.checkout_after' => ['Check-out starts at', '12:00', 'before this time a second scan just says "already present"'],
+        'attendance.checkout_min_minutes' => ['Check-out cooldown after check-in (minutes)', '20', 're-scanning within this many minutes says "already present"; after this, scans record/update check-out (last scan wins)'],
+        'attendance.checkout_after' => ['Legacy check-out time (only used if cooldown = 0)', '12:00', 'leave cooldown > 0 to allow emergency early check-out anytime'],
         'attendance.min_gap_seconds' => ['Ignore duplicate scans (seconds)', '60', ''],
         'attendance.early_leave_minutes' => ['Early leave threshold (minutes before shift end)', '15', 'global Tier-3 fallback when shift leaves it blank'],
         'attendance.absent_cutoff_time' => ['Absent cutoff time', '12:00', 'teachers with no attendance after this time are finalized as absent'],
@@ -138,7 +140,7 @@ class SettingsController extends Controller
 
     public function update(Request $r)
     {
-        foreach (['attendance_start_time', 'attendance_checkout_after', 'attendance_absent_cutoff_time'] as $timeKey) {
+        foreach (['attendance_start_time', 'attendance_end_time', 'attendance_checkout_after', 'attendance_absent_cutoff_time'] as $timeKey) {
             if ($r->filled($timeKey)) {
                 $parsed = SchoolTime::to24h((string) $r->input($timeKey));
                 if ($parsed !== null) {
@@ -153,6 +155,8 @@ class SettingsController extends Controller
             'school_timezone' => ['nullable', Rule::in(array_keys(SchoolTime::TIMEZONES))],
             'school_time_format' => ['nullable', Rule::in(array_keys(SchoolTime::FORMATS))],
             'attendance_start_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'attendance_end_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'attendance_checkout_min_minutes' => 'nullable|integer|min:0|max:480',
             'attendance_checkout_after' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
             'attendance_early_leave_minutes' => 'nullable|integer|min:0|max:240',
             'attendance_absent_cutoff_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],

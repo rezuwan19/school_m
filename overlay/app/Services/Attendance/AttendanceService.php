@@ -22,6 +22,7 @@ class AttendanceService
             (int) Setting::get('attendance.late_after_minutes', '10'),
             (int) Setting::get('attendance.min_gap_seconds', '60'),
             Setting::get('attendance.checkout_after', '12:00'),
+            max(0, (int) Setting::get('attendance.checkout_min_minutes', '20')),
         );
     }
 
@@ -117,6 +118,22 @@ class AttendanceService
                     $outPayload['status'] = $restoredStatus;
                     $outPayload['is_late'] = $restoredStatus === 'late';
                 }
+
+                // Track early leave against configured school closing time (end_time)
+                $endTimeStr = trim((string) Setting::get('attendance.end_time', '16:00'));
+                if (preg_match('/^\d{2}:\d{2}$/', $endTimeStr)) {
+                    $earlyThreshold = max(0, (int) Setting::get('attendance.early_leave_minutes', '15'));
+                    $endAt = new DateTimeImmutable($date . ' ' . $endTimeStr . ':00', $now->getTimezone());
+                    $earlyCutoff = $endAt->modify("-{$earlyThreshold} minutes");
+                    if ($now < $earlyCutoff) {
+                        $outPayload['is_early_leave'] = true;
+                        $outPayload['early_leave_minutes'] = max(1, (int) floor(($endAt->getTimestamp() - $now->getTimestamp()) / 60));
+                    } else {
+                        $outPayload['is_early_leave'] = false;
+                        $outPayload['early_leave_minutes'] = 0;
+                    }
+                }
+
                 $rec->update($outPayload);
                 app(TelegramAlertService::class)->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_out', 'present', $time);
 

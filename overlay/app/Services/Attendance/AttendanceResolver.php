@@ -16,6 +16,7 @@ final class AttendanceResolver
         private int $lateAfterMinutes = 10,
         private int $minGapSeconds = 60,
         private string $checkoutAfter = '12:00',
+        private int $checkoutMinMinutes = 20,
     ) {
     }
 
@@ -26,8 +27,6 @@ final class AttendanceResolver
      */
     public function decide(?array $existing, DateTimeImmutable $now): array
     {
-        $time = $now->format('H:i');
-
         if ($existing === null) {
             $lateAt = (new DateTimeImmutable($now->format('Y-m-d') . ' ' . $this->startTime . ':00', $now->getTimezone()))
                 ->modify('+' . $this->lateAfterMinutes . ' minutes');
@@ -39,7 +38,20 @@ final class AttendanceResolver
         if ($now->getTimestamp() - $last->getTimestamp() < $this->minGapSeconds) {
             return ['action' => 'duplicate', 'status' => null];
         }
-        if ($time < $this->checkoutAfter) {
+
+        // Cooldown after Check-In (default 20 min): prevents accidental early re-scan while allowing
+        // emergency early check-out any time after cooldown; subsequent scans update Check-Out (Last-Out).
+        if ($this->checkoutMinMinutes > 0) {
+            $checkIn = new DateTimeImmutable($existing['check_in_at'], $now->getTimezone());
+            if (($now->getTimestamp() - $checkIn->getTimestamp()) < ($this->checkoutMinMinutes * 60)) {
+                return ['action' => 'already_present', 'status' => null];
+            }
+
+            return ['action' => 'check_out', 'status' => null];
+        }
+
+        $time = $now->format('H:i');
+        if ($this->checkoutAfter !== '' && $time < $this->checkoutAfter) {
             return ['action' => 'already_present', 'status' => null];
         }
 

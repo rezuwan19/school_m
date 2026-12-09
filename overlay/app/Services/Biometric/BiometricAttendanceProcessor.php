@@ -531,6 +531,17 @@ class BiometricAttendanceProcessor
     private function resolveCheckInAndOut(Collection $keptLogs, array $rule, string $tz): array
     {
         $checkoutAfterAt = $rule['checkout_after_at'];
+        $checkoutMinMinutes = (int) ($rule['checkout_min_minutes'] ?? 20);
+        $allowsOut = static function (CarbonImmutable $first, CarbonImmutable $last) use ($checkoutMinMinutes, $checkoutAfterAt): bool {
+            if (! $last->greaterThan($first)) {
+                return false;
+            }
+            if ($checkoutMinMinutes > 0) {
+                return ($last->getTimestamp() - $first->getTimestamp()) >= ($checkoutMinMinutes * 60);
+            }
+
+            return $checkoutAfterAt === null || $last->greaterThanOrEqualTo($checkoutAfterAt);
+        };
 
         if ($rule['calculation_method'] === AttendanceRuleResolver::METHOD_FIRST_IN_LAST_OUT) {
             $first = $this->punchTime($keptLogs->first(), $tz);
@@ -539,9 +550,8 @@ class BiometricAttendanceProcessor
             }
 
             $last = $this->punchTime($keptLogs->last(), $tz);
-            $allowOut = $checkoutAfterAt === null || $last->greaterThanOrEqualTo($checkoutAfterAt);
 
-            return [$first, $allowOut && $last->greaterThan($first) ? $last : null, false];
+            return [$first, $allowsOut($first, $last) ? $last : null, false];
         }
 
         // Default: punch_state_first_in_last_out
@@ -585,9 +595,8 @@ class BiometricAttendanceProcessor
             }
 
             $last = $this->punchTime($fallbackPool->last(), $tz);
-            $allowOut = $checkoutAfterAt === null || $last->greaterThanOrEqualTo($checkoutAfterAt);
 
-            return [$first, $allowOut && $last->greaterThan($first) ? $last : null, false];
+            return [$first, $allowsOut($first, $last) ? $last : null, false];
         }
 
         // Edge case: only Break (2/3) or Overtime (4/5) punches with no Check-In/Out

@@ -311,12 +311,15 @@ class DomainFlowTest extends TestCase
         $this->assertSame('Rahim', $r['name']);
 
         $this->assertStringContainsString('Duplicate', $svc->scan($a->uid, null, $day('08:03:20'))['message']);
-        $this->assertStringContainsString('Already present', $svc->scan($a->uid, null, $day('09:00:00'))['message']);
+        // Within 20-min check-out cooldown -> Already present
+        $this->assertStringContainsString('Already present', $svc->scan($a->uid, null, $day('08:15:00'))['message']);
 
         $late = $svc->scan(strtolower($b->uid), null, $day('08:30:00'));
         $this->assertSame('warning', $late['level']);
         $this->assertStringContainsString('Late', $late['message']);
 
+        // Emergency early check-out after 20-min cooldown works, and later scan updates Check-out (First-In / Last-Out)
+        $this->assertStringContainsString('Check-out', $svc->scan($a->uid, null, $day('10:30:00'))['message']);
         $this->assertStringContainsString('Check-out', $svc->scan($a->uid, null, $day('12:30:00'))['message']);
 
         $this->assertFalse($svc->scan('garbage', null, $day('08:00:00'))['ok']);

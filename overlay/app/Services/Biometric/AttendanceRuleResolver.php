@@ -16,6 +16,8 @@ class AttendanceRuleResolver
 
     /** @var array<string, string> */
     public const DEFAULT_GLOBAL_SETTINGS = [
+        'attendance.end_time' => '16:00',
+        'attendance.checkout_min_minutes' => '20',
         'attendance.early_leave_minutes' => '15',
         'attendance.absent_cutoff_time' => '12:00',
         'attendance.min_punches' => '2',
@@ -107,8 +109,8 @@ class AttendanceRuleResolver
         $endTime = $this->firstNonEmpty([
             $teacherShift?->end_time,
             $defaultShift?->end_time,
-            Setting::get('attendance.end_time', '17:00'),
-        ], '17:00');
+            Setting::get('attendance.end_time', '16:00'),
+        ], '16:00');
 
         $lateAfterMinutes = max(0, (int) $this->firstNotNull([
             $teacherShift?->late_after_minutes,
@@ -151,6 +153,7 @@ class AttendanceRuleResolver
         }
 
         $checkoutAfter = trim((string) Setting::get('attendance.checkout_after', '12:00'));
+        $checkoutMinMinutes = max(0, (int) Setting::get('attendance.checkout_min_minutes', '20'));
         $minGapSeconds = max(0, (int) Setting::get('attendance.min_gap_seconds', '60'));
         $isOvernight = (bool) ($teacherShift?->is_overnight ?? $defaultShift?->is_overnight ?? false);
 
@@ -179,6 +182,7 @@ class AttendanceRuleResolver
             'early_leave_threshold_minutes' => $earlyLeaveThreshold,
             'absent_cutoff_time' => $absentCutoffTime,
             'checkout_after' => $checkoutAfter,
+            'checkout_min_minutes' => $checkoutMinMinutes,
             'min_punches' => $minPunches,
             'half_day_minutes' => $halfDayMinutes,
             'min_gap_seconds' => $minGapSeconds,
