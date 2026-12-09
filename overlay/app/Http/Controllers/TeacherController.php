@@ -3,15 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\Models\AcademicYear;
+use App\Models\Attendance;
 use App\Models\AuditLog;
 use App\Models\Section;
 use App\Models\Student;
 use App\Models\Subject;
 use App\Models\Teacher;
+use App\Models\TeacherLeave;
 use App\Models\TeacherProfileUpdateRequest;
+use App\Services\Attendance\HolidayCalendar;
 use App\Services\Domain\PersonRegistry;
 use App\Services\Staff\StaffRoleService;
 use App\Services\Teachers\TeacherDocumentService;
+use App\Support\SchoolTime;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -308,6 +312,87 @@ class TeacherController extends Controller
                 ->first()
             : null;
 
+        // Monthly date-by-date attendance history (visible to Super Admin, Principal & Headmaster)
+        $attendanceHistory = null;
+        if ($r->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']) && ! $teacher->isAttendanceExempt()) {
+            $attMonth = trim((string) $r->query('att_month', today()->format('Y-m')));
+            if (! preg_match('/^\d{4}-\d{2}$/', $attMonth)) {
+                $attMonth = today()->format('Y-m');
+            }
+            $mStart = \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $attMonth . '-01')->startOfMonth();
+            $mEnd = $mStart->copy()->endOfMonth();
+            $todayStr = today()->toDateString();
+
+            $recs = Attendance::query()
+                ->with('shift')
+                ->where('person_type', 'teacher')
+                ->where('person_id', $teacher->id)
+                ->whereBetween('attendance_date', [$mStart->toDateString(), $mEnd->toDateString()])
+                ->get()
+                ->keyBy(fn ($a) => $a->attendance_date->toDateString());
+
+            $leaveDates = TeacherLeave::query()
+                ->where('teacher_id', $teacher->id)
+                ->whereBetween('leave_date', [$mStart->toDateString(), $mEnd->toDateString()])
+                ->pluck('leave_type', 'leave_date')
+                ->mapWithKeys(fn ($type, $d) => [substr((string) $d, 0, 10) => $type]);
+
+            $cal = new HolidayCalendar();
+            $days = [];
+            $counts = ['present' => 0, 'late' => 0, 'absent' => 0, 'leave' => 0, 'holiday' => 0, 'incomplete_punch' => 0, 'attended' => 0];
+
+            $cursor = $mStart->copy();
+            while ($cursor->lte($mEnd)) {
+                $dStr = $cursor->toDateString();
+                $rec = $recs->get($dStr);
+                $hol = $cal->forDate($dStr);
+                $leaveType = $leaveDates->get($dStr);
+
+                if ($dStr > $todayStr && ! $rec && ! $leaveType) {
+                    $cursor->addDay();
+                    continue;
+                }
+
+                if ($rec) {
+                    $status = $rec->status;
+                } elseif ($leaveType) {
+                    $status = 'leave';
+                } elseif ($hol) {
+                    $status = 'holiday';
+                } else {
+                    $status = 'absent';
+                }
+
+                if (isset($counts[$status])) {
+                    $counts[$status]++;
+                }
+                if (in_array($status, ['present', 'late', 'half_day', 'incomplete_punch'], true)) {
+                    $counts['attended']++;
+                }
+
+                $days[] = [
+                    'date' => $dStr,
+                    'day' => $cursor->format('D'),
+                    'status' => $status,
+                    'check_in' => $rec?->check_in_at ? SchoolTime::fmt($rec->check_in_at) : null,
+                    'check_out' => $rec?->check_out_at ? SchoolTime::fmt($rec->check_out_at) : null,
+                    'late_minutes' => (int) ($rec?->late_minutes ?? 0),
+                    'early_leave_minutes' => (int) ($rec?->early_leave_minutes ?? 0),
+                    'source' => $rec?->source ?? ($leaveType ? 'leave:' . $leaveType : ($hol ? $hol['title'] : '-')),
+                    'holiday_title' => $hol['title'] ?? null,
+                ];
+
+                $cursor->addDay();
+            }
+
+            $attendanceHistory = [
+                'month' => $attMonth,
+                'month_label' => $mStart->format('F Y'),
+                'counts' => $counts,
+                'days' => array_reverse($days),
+            ];
+        }
+
         return view('teachers.show', [
             'teacher' => $teacher->load(['user.roles', 'documents', 'primarySubject']),
             'events' => $teacher->events()->get(),
@@ -324,6 +409,7 @@ class TeacherController extends Controller
             'docTypes' => TeacherDocumentService::DOC_TYPES,
             'documentsByType' => $teacher->documents->keyBy('doc_type'),
             'pendingProfileRequest' => $pendingProfileRequest,
+            'attendanceHistory' => $attendanceHistory,
         ]);
     }
 

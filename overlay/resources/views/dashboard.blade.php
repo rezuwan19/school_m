@@ -207,59 +207,63 @@
 </div>
 @endif
 
-{{-- Live Fee & Billing Overview (Principal, Super Admin, Accountant) --}}
+{{-- Live Fee & Billing Overview (Principal, Super Admin, Accountant) — Clickable Drill-Down Cards --}}
 @if ($canSeeFees && $feeStats)
+@php
+  $dashMonthStart = now()->startOfMonth()->toDateString();
+  $dashMonthEnd = now()->endOfMonth()->toDateString();
+@endphp
 <div class="grid">
-  <div class="card stat-card">
+  <a class="card stat-card" href="{{ route('fees.collection', ['from' => $todayDate, 'to' => $todayDate]) }}" style="text-decoration:none;color:inherit;display:block">
     <div class="stat-label">Collected today</div>
     <div class="stat">৳ {{ number_format($feeStats['today_amount'], 2) }}</div>
-    <div class="mute num">{{ $feeStats['today_count'] }} payment(s) today</div>
-  </div>
-  <div class="card stat-card">
+    <div class="mute num">{{ $feeStats['today_count'] }} payment(s) today &middot; View details &rarr;</div>
+  </a>
+  <a class="card stat-card" href="{{ route('fees.collection', ['from' => $dashMonthStart, 'to' => $dashMonthEnd]) }}" style="text-decoration:none;color:inherit;display:block">
     <div class="stat-label">This month ({{ $feeStats['month_label'] }})</div>
     <div class="stat">৳ {{ number_format($feeStats['month_amount'], 2) }}</div>
-    <div class="mute num">{{ $feeStats['month_count'] }} payment(s) this month</div>
-  </div>
-  <div class="card stat-card">
+    <div class="mute num">{{ $feeStats['month_count'] }} payment(s) this month &middot; View details &rarr;</div>
+  </a>
+  <a class="card stat-card" href="{{ route('fees.dues') }}" style="text-decoration:none;color:inherit;display:block">
     <div class="stat-label">Current dues</div>
     <div class="stat" style="color:var(--bad)">৳ {{ number_format($feeStats['due_amount'], 2) }}</div>
-    <div class="mute num">{{ $feeStats['due_students'] }} student(s) &middot; Overdue ৳ {{ number_format($feeStats['overdue_amount'], 2) }}</div>
-  </div>
-  <div class="card stat-card">
+    <div class="mute num">{{ $feeStats['due_students'] }} student(s) &middot; Overdue ৳ {{ number_format($feeStats['overdue_amount'], 2) }} &rarr;</div>
+  </a>
+  <a class="card stat-card" href="{{ route('fees.collection') }}" style="text-decoration:none;color:inherit;display:block">
     <div class="stat-label">Total collected overall</div>
     <div class="stat">৳ {{ number_format($feeStats['total_amount'], 2) }}</div>
-    <div class="mute num">{{ $feeStats['total_count'] }} payment(s) total</div>
-  </div>
+    <div class="mute num">{{ $feeStats['total_count'] }} payment(s) total &middot; View all &rarr;</div>
+  </a>
 </div>
 @endif
 
-{{-- Attendance & People Overview (Leadership & Accountant only) --}}
+{{-- Attendance & People Overview (Leadership & Accountant only) — Clickable Drill-Down Cards --}}
 @if (! empty($showSchoolOverview))
 <div class="grid">
-  <div class="card stat-card">
+  <a class="card stat-card" href="{{ route('students.index', ['status' => 'active']) }}" style="text-decoration:none;color:inherit;display:block">
     <div class="stat-label">Active students</div>
     <div class="stat">{{ $students }}</div>
-    <div class="mute num">Attended today: {{ $presentToday }} ({{ $students > 0 ? round(($presentToday / $students) * 100) : 0 }}%)</div>
-  </div>
-  <div class="card stat-card">
+    <div class="mute num">Attended today: {{ $presentToday }} ({{ $students > 0 ? round(($presentToday / $students) * 100) : 0 }}%) &rarr;</div>
+  </a>
+  <a class="card stat-card" href="{{ route('attendance.visual', ['date' => $todayDate]) }}" style="text-decoration:none;color:inherit;display:block">
     <div class="stat-label">Present today (students)</div>
     <div class="stat" style="color:var(--ok)">{{ $presentToday }}</div>
-    <div class="mute num">On time: {{ $onTimeToday }} &middot; Late: {{ $lateToday }}</div>
-  </div>
-  <div class="card stat-card">
+    <div class="mute num">On time: {{ $onTimeToday }} &middot; Late: {{ $lateToday }} &rarr;</div>
+  </a>
+  <a class="card stat-card" href="{{ route('attendance.visual', ['date' => $todayDate]) }}" style="text-decoration:none;color:inherit;display:block">
     <div class="stat-label">{{ $todayHoliday ? 'Holiday today' : 'Absent today (students)' }}</div>
     <div class="stat" style="color:{{ $todayHoliday ? 'var(--warn)' : ($absentToday > 0 ? 'var(--warn)' : 'var(--ink)') }}">{{ $todayHoliday ? 'Off' : $absentToday }}</div>
-    <div class="mute num">{{ $todayHoliday ? $todayHoliday['title'] : "Out of {$students} active students" }}</div>
-  </div>
-  <div class="card stat-card">
+    <div class="mute num">{{ $todayHoliday ? $todayHoliday['title'] : "Out of {$students} active students" }} &rarr;</div>
+  </a>
+  <a class="card stat-card" href="{{ $dashIsLead ? route('attendance.teachers.monthly') : route('teachers.index') }}" style="text-decoration:none;color:inherit;display:block">
     <div class="stat-label">Active teachers &amp; staff</div>
     <div class="stat">{{ $teachers }}</div>
     @if ($teacherAttStats)
-      <div class="mute num">Present today: {{ $teacherAttStats['attended'] }}/{{ $teacherAttStats['total'] }} &middot; Absent: {{ $teacherAttStats['absent'] }}</div>
+      <div class="mute num">Present today: {{ $teacherAttStats['attended'] }}/{{ $teacherAttStats['total'] }} &middot; Monthly history &rarr;</div>
     @elseif ($teacherHierarchy)
-      <div class="mute num">Head: {{ $teacherHierarchy['head'] }} &middot; Class: {{ $teacherHierarchy['class_teachers'] }} &middot; Subject: {{ $teacherHierarchy['subject_teachers'] }}</div>
+      <div class="mute num">Head: {{ $teacherHierarchy['head'] }} &middot; Class: {{ $teacherHierarchy['class_teachers'] }} &middot; Subject: {{ $teacherHierarchy['subject_teachers'] }} &rarr;</div>
     @endif
-  </div>
+  </a>
 </div>
 @endif
 
@@ -309,6 +313,9 @@
     <div style="display:flex;gap:.4rem;flex-wrap:wrap">
       <span class="tag ok num">Present: {{ $teacherAttStats['attended'] }}</span>
       <span class="tag {{ $teacherAttStats['absent'] > 0 ? 'bad' : '' }} num">Absent: {{ $teacherAttStats['absent'] }}</span>
+      @if ($dashIsLead && Route::has('attendance.teachers.monthly'))
+        <a class="btn sec sm" href="{{ route('attendance.teachers.monthly') }}">Monthly history &rarr;</a>
+      @endif
       @can('attendance.view')
         <a class="btn sec sm" href="{{ route('attendance.report') }}">Full report &rarr;</a>
       @endcan
@@ -320,8 +327,8 @@
       <tbody>
       @forelse ($teacherAttendance as $tRow)
         <tr>
-          <td><a class="uid" href="{{ route('teachers.show', $tRow['teacher']->uid) }}">{{ $tRow['teacher']->uid }}</a></td>
-          <td><strong>{{ $tRow['teacher']->user->name ?? '-' }}</strong></td>
+          <td><a class="uid" href="{{ route('teachers.show', $tRow['teacher']->uid) }}#attendance-history">{{ $tRow['teacher']->uid }}</a></td>
+          <td><strong><a href="{{ route('teachers.show', $tRow['teacher']->uid) }}#attendance-history" style="color:inherit;text-decoration:none">{{ $tRow['teacher']->user->name ?? '-' }}</a></strong></td>
           <td><span class="tag">{{ $tRow['role'] }}</span></td>
           <td>
             <span class="tag {{ $tRow['status'] === 'present' ? 'ok' : (in_array($tRow['status'], ['late', 'holiday'], true) ? 'warn' : 'bad') }}">

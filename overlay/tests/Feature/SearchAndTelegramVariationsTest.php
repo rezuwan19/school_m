@@ -196,4 +196,56 @@ class SearchAndTelegramVariationsTest extends TestCase
             ->get(route('attendance.kiosk'))
             ->assertOk();
     }
+
+    public function test_dashboard_clickable_cards_monthly_teacher_attendance_and_profile_date_history(): void
+    {
+        foreach (['fees.invoice', 'fees.collect', 'attendance.view', 'attendance.scan'] as $perm) {
+            Permission::findOrCreate($perm);
+        }
+        $this->admin->roles()->first()->syncPermissions(Permission::all());
+
+        $reg = new PersonRegistry();
+        [$tUser, $teacher] = $reg->hireTeacher(
+            ['name' => 'Sirajul Islam', 'email' => 'sirajul@school.test', 'password' => 'Secret123!'],
+            ['employee_no' => 'EMP-HIST-01', 'designation' => 'Assistant Teacher']
+        );
+        $teacherRole = Role::findOrCreate('teacher');
+        $tUser->syncRoles([$teacherRole]);
+
+        \App\Models\Attendance::query()->create([
+            'person_type' => 'teacher',
+            'person_id' => $teacher->id,
+            'attendance_date' => today()->toDateString(),
+            'check_in_at' => today()->toDateString() . ' 08:45:00',
+            'check_out_at' => today()->toDateString() . ' 16:10:00',
+            'status' => 'present',
+            'source' => 'scan',
+        ]);
+
+        // Dashboard renders clickable fee & attendance drill-down cards
+        $this->actingAs($this->admin)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee(route('fees.dues'), false)
+            ->assertSee(route('attendance.teachers.monthly'), false)
+            ->assertSee('View details', false);
+
+        // Monthly Teacher Attendance page works for admin and blocks regular teacher
+        $this->actingAs($tUser)
+            ->get(route('attendance.teachers.monthly'))
+            ->assertForbidden();
+
+        $this->actingAs($this->admin)
+            ->get(route('attendance.teachers.monthly', ['month' => today()->format('Y-m')]))
+            ->assertOk()
+            ->assertSee('Sirajul Islam')
+            ->assertSee('View Dates');
+
+        // Teacher profile shows date-by-date monthly attendance history
+        $this->actingAs($this->admin)
+            ->get(route('teachers.show', $teacher->uid) . '?att_month=' . today()->format('Y-m'))
+            ->assertOk()
+            ->assertSee('Monthly Attendance History')
+            ->assertSee(today()->toDateString());
+    }
 }

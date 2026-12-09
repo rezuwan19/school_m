@@ -89,6 +89,7 @@ Route::get('/students/{student:uid}/fee-slip', [FeeController::class, 'printSlip
 Route::get('/attendance/scan', [AttendanceController::class, 'kiosk'])->name('attendance.kiosk')->middleware('can:attendance.scan');
 Route::post('/attendance/scan', [AttendanceController::class, 'scan'])->name('attendance.scan')->middleware('can:attendance.scan');
 Route::get('/my-attendance', [AttendanceController::class, 'myAttendance'])->name('attendance.mine');
+Route::get('/attendance/teachers/monthly', [AttendanceController::class, 'monthlyTeachers'])->name('attendance.teachers.monthly');
 Route::get('/attendance', [AttendanceController::class, 'report'])->name('attendance.report')->middleware('can:attendance.view');
 Route::post('/attendance/mark-student', [AttendanceController::class, 'markStudent'])->name('attendance.student_mark')->middleware('can:attendance.view');
 Route::get('/attendance/visual', [AttendanceController::class, 'visual'])->name('attendance.visual');

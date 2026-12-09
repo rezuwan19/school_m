@@ -564,4 +564,111 @@ class AttendanceController extends Controller
 
         return back()->with('status', 'Attendance record deleted.');
     }
+
+    /**
+     * Monthly Teacher & Staff Attendance Summary for Super Admin, Principal, and Headmaster.
+     */
+    public function monthlyTeachers(Request $r, HolidayCalendar $cal)
+    {
+        $u = $r->user();
+        abort_unless($u && $u->hasAnyRole(['super_admin', 'principal', 'head_teacher']), 403);
+
+        $month = trim((string) $r->query('month', today()->format('Y-m')));
+        if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
+            $month = today()->format('Y-m');
+        }
+
+        $mStart = \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $month . '-01')->startOfMonth();
+        $mEnd = $mStart->copy()->endOfMonth();
+        $todayStr = today()->toDateString();
+        $effectiveEnd = $mEnd->toDateString() > $todayStr ? \Illuminate\Support\Carbon::parse($todayStr) : $mEnd->copy();
+
+        $canSeeHead = $u->hasAnyRole(['super_admin', 'principal']);
+        $teachers = Teacher::attendanceTracked()
+            ->with(['user.roles', 'attendanceShift'])
+            ->where('status', 'active')
+            ->when(! $canSeeHead, fn ($q) => $q->whereDoesntHave('user.roles', fn ($rq) => $rq->where('name', 'head_teacher')))
+            ->orderBy('employee_no')
+            ->get();
+
+        $allRecs = Attendance::query()
+            ->where('person_type', 'teacher')
+            ->whereIn('person_id', $teachers->pluck('id'))
+            ->whereBetween('attendance_date', [$mStart->toDateString(), $mEnd->toDateString()])
+            ->get()
+            ->groupBy('person_id');
+
+        $allLeaves = \App\Models\TeacherLeave::query()
+            ->whereIn('teacher_id', $teachers->pluck('id'))
+            ->whereBetween('leave_date', [$mStart->toDateString(), $mEnd->toDateString()])
+            ->get()
+            ->groupBy('teacher_id');
+
+        $workingDays = [];
+        $cur = $mStart->copy();
+        while ($cur->lte($effectiveEnd)) {
+            $dStr = $cur->toDateString();
+            if (! $cal->isHoliday($dStr)) {
+                $workingDays[] = $dStr;
+            }
+            $cur->addDay();
+        }
+        $totalWorkingDays = count($workingDays);
+
+        $rows = [];
+        foreach ($teachers as $t) {
+            $tRecs = ($allRecs->get($t->id) ?? collect())->keyBy(fn ($a) => $a->attendance_date->toDateString());
+            $tLeaves = ($allLeaves->get($t->id) ?? collect())->keyBy(fn ($l) => $l->leave_date->toDateString());
+
+            $present = 0;
+            $late = 0;
+            $absent = 0;
+            $leave = 0;
+            $incomplete = 0;
+
+            foreach ($workingDays as $dStr) {
+                $rec = $tRecs->get($dStr);
+                if ($rec) {
+                    if ($rec->status === 'present') {
+                        $present++;
+                    } elseif ($rec->status === 'late') {
+                        $late++;
+                    } elseif ($rec->status === 'incomplete_punch') {
+                        $incomplete++;
+                    } elseif ($rec->status === 'leave') {
+                        $leave++;
+                    } elseif ($rec->status === 'absent') {
+                        $absent++;
+                    } else {
+                        $present++;
+                    }
+                } elseif ($tLeaves->has($dStr)) {
+                    $leave++;
+                } else {
+                    $absent++;
+                }
+            }
+
+            $attended = $present + $late + $incomplete;
+            $pct = $totalWorkingDays > 0 ? (int) round(($attended / $totalWorkingDays) * 100) : 0;
+
+            $rows[] = [
+                'teacher' => $t,
+                'present' => $present,
+                'late' => $late,
+                'incomplete' => $incomplete,
+                'leave' => $leave,
+                'absent' => $absent,
+                'attended' => $attended,
+                'pct' => $pct,
+            ];
+        }
+
+        return view('attendance.teachers-monthly', [
+            'month' => $month,
+            'monthLabel' => $mStart->format('F Y'),
+            'totalWorkingDays' => $totalWorkingDays,
+            'rows' => $rows,
+        ]);
+    }
 }

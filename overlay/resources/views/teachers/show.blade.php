@@ -222,6 +222,68 @@
 </div>
 @endif
 
+@if (! empty($attendanceHistory))
+<div class="card" id="attendance-history" style="margin-bottom:1rem">
+  <div class="card-header">
+    <div>
+      <span class="eyebrow">Date-by-Date Attendance</span>
+      <h2>Monthly Attendance History — {{ $attendanceHistory['month_label'] }}</h2>
+    </div>
+    <form method="get" action="{{ route('teachers.show', $teacher->uid) }}#attendance-history" class="inline" style="display:flex;gap:.4rem;align-items:center">
+      <input type="month" name="att_month" value="{{ $attendanceHistory['month'] }}">
+      <button type="submit" class="sec sm">Show Month</button>
+    </form>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:.85rem">
+    <span class="tag ok num">Attended: {{ $attendanceHistory['counts']['attended'] }}</span>
+    <span class="tag ok num">On Time: {{ $attendanceHistory['counts']['present'] }}</span>
+    <span class="tag warn num">Late: {{ $attendanceHistory['counts']['late'] }}</span>
+    <span class="tag bad num">Absent: {{ $attendanceHistory['counts']['absent'] }}</span>
+    <span class="tag warn num">Leave: {{ $attendanceHistory['counts']['leave'] }}</span>
+    <span class="tag num">Holiday: {{ $attendanceHistory['counts']['holiday'] }}</span>
+    @if ($attendanceHistory['counts']['incomplete_punch'] > 0)
+      <span class="tag warn num">Incomplete: {{ $attendanceHistory['counts']['incomplete_punch'] }}</span>
+    @endif
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Day</th>
+          <th>Status</th>
+          <th>Check-In</th>
+          <th>Check-Out</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        @forelse ($attendanceHistory['days'] as $dRow)
+          <tr>
+            <td class="num"><strong>{{ $dRow['date'] }}</strong></td>
+            <td>{{ $dRow['day'] }}</td>
+            <td>
+              <span class="tag {{ $dRow['status'] === 'present' ? 'ok' : (in_array($dRow['status'], ['late', 'holiday', 'leave', 'half_day', 'incomplete_punch'], true) ? 'warn' : 'bad') }}">
+                {{ ucfirst(str_replace('_', ' ', $dRow['status'])) }}
+              </span>
+              @if ($dRow['late_minutes'] > 0)<span class="tag warn num" style="margin-left:.2rem">+{{ $dRow['late_minutes'] }}m</span>@endif
+              @if ($dRow['early_leave_minutes'] > 0)<span class="tag warn num" style="margin-left:.2rem">Early -{{ $dRow['early_leave_minutes'] }}m</span>@endif
+            </td>
+            <td class="num"><strong>{{ $dRow['check_in'] ?? '-' }}</strong></td>
+            <td class="num">{{ $dRow['check_out'] ?? '-' }}</td>
+            <td class="mute" style="font-size:.82rem">{{ $dRow['holiday_title'] ?? $dRow['source'] }}</td>
+          </tr>
+        @empty
+          <tr><td colspan="6" class="mute">No attendance dates recorded for this month yet.</td></tr>
+        @endforelse
+      </tbody>
+    </table>
+  </div>
+</div>
+@endif
+
 <div class="card">
   <div class="card-header">
     <h2>Personal, Identity, Address &amp; Emergency Details</h2>
