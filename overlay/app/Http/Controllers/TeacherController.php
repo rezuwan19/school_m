@@ -24,6 +24,7 @@ class TeacherController extends Controller
         $roleSvc->ensureDefaultStaffRoles();
         $year = AcademicYear::current();
         $group = $r->string('group')->toString() ?: 'all';
+        $q = trim((string) $r->query('q', ''));
 
         $subjectMap = collect();
         if ($year) {
@@ -54,6 +55,19 @@ class TeacherController extends Controller
                 $sq->where('staff_category', 'staff')
                     ->orWhereHas('user.roles', fn ($rq) => $rq->whereNotIn('name', array_merge(StaffRoleService::EXCLUDED_FROM_STAFF, ['head_teacher', 'teacher'])));
             }))
+            ->when($q !== '', function ($query) use ($q) {
+                $like = '%' . $q . '%';
+                $query->where(function ($sub) use ($like) {
+                    $sub->where('uid', 'like', $like)
+                        ->orWhere('employee_no', 'like', $like)
+                        ->orWhere('phone', 'like', $like)
+                        ->orWhere('designation', 'like', $like)
+                        ->orWhereHas('user', function ($uq) use ($like) {
+                            $uq->where('name', 'like', $like)
+                                ->orWhere('email', 'like', $like);
+                        });
+                });
+            })
             ->orderByDesc('id');
 
         $counts = [
@@ -77,6 +91,7 @@ class TeacherController extends Controller
             'teachers' => $query->simplePaginate(30)->withQueryString(),
             'subjectMap' => $subjectMap,
             'group' => $group,
+            'q' => $q,
             'counts' => $counts,
             'year' => $year,
             'roleSvc' => $roleSvc,

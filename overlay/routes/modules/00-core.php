@@ -17,6 +17,7 @@ use App\Http\Controllers\TeacherController;
 use App\Http\Controllers\TeacherDocumentController;
 use App\Http\Controllers\TeacherProfileRequestController;
 use App\Http\Controllers\TelegramAlertController;
+use App\Http\Controllers\UniversalSearchController;
 use App\Http\Controllers\UpdateController;
 use Illuminate\Support\Facades\Route;
 
@@ -125,7 +126,10 @@ Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edi
 Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update')->middleware('can:management.settings');
 Route::post('/settings/academic-years', [SettingsController::class, 'storeAcademicYear'])->name('settings.years.store')->middleware('can:management.settings');
 Route::post('/settings/academic-years/{year}/current', [SettingsController::class, 'setCurrentAcademicYear'])->name('settings.years.current')->middleware('can:management.settings');
+Route::get('/search', [UniversalSearchController::class, 'index'])->name('search.index');
+
 Route::get('/alerts', [TelegramAlertController::class, 'index'])->name('alerts.index');
+Route::post('/alerts/preferences', [TelegramAlertController::class, 'updatePreferences'])->name('alerts.preferences');
 Route::post('/alerts/summary', [TelegramAlertController::class, 'sendSummary'])->name('alerts.send_summary');
 Route::post('/alerts/test', [TelegramAlertController::class, 'sendTest'])->name('alerts.test');
 

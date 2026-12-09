@@ -34,6 +34,31 @@
   </div>
 </div>
 
+{{-- Universal Search (Teachers & Students) --}}
+@if (Route::has('search.index') && ($dashUser?->can('students.view') || $dashUser?->can('teachers.manage') || $dashIsLead))
+<form method="get" action="{{ route('search.index') }}" class="card" style="padding:.85rem 1.15rem;margin-bottom:1rem">
+  <div class="row" style="align-items:end;gap:.55rem">
+    <div style="flex:2.5">
+      <label for="dash-univ-q">Universal Search (Teachers &amp; Students)</label>
+      <input id="dash-univ-q" name="q" placeholder="Search by Name, UID (S.../T...), Employee/Admission No., or Phone..." style="width:100%">
+    </div>
+    <div>
+      <label for="dash-univ-scope">Category</label>
+      <select id="dash-univ-scope" name="scope" style="width:100%">
+        <option value="all">All (Teachers &amp; Students)</option>
+        @if ($dashUser?->can('teachers.manage') || $dashIsLead)
+          <option value="teachers">Teachers &amp; Staff</option>
+        @endif
+        @if ($dashUser?->can('students.view'))
+          <option value="students">Students</option>
+        @endif
+      </select>
+    </div>
+    <div class="fit"><button type="submit">Search</button></div>
+  </div>
+</form>
+@endif
+
 {{-- Quick Shortcuts --}}
 <div class="card" style="padding:.95rem 1.15rem">
   <div class="eyebrow" style="margin-bottom:.6rem">Quick Shortcuts</div>

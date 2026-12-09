@@ -63,6 +63,22 @@
   </details>
 @endif
 
+<form method="get" action="{{ route('teachers.index') }}" class="card" style="margin-bottom:1rem">
+  <input type="hidden" name="group" value="{{ $group }}">
+  <div class="row" style="align-items:end">
+    <div style="flex:2.5">
+      <label for="staff-search">Search Teachers &amp; Staff (Name / ID / Employee No. / Phone / Designation)</label>
+      <input id="staff-search" name="q" value="{{ $q ?? '' }}" placeholder="e.g. Alamgir, T0000018, EMP-01, or 017..." style="width:100%">
+    </div>
+    <div class="fit" style="display:flex;gap:.4rem">
+      <button type="submit">Search</button>
+      @if (! empty($q))
+        <a class="btn sec" href="{{ route('teachers.index', ['group' => $group]) }}">Reset</a>
+      @endif
+    </div>
+  </div>
+</form>
+
 <div class="segmented-wrap">
   <nav class="segmented" data-segmented aria-label="Staff filter">
     <a class="{{ $group === 'all' ? 'is-active' : '' }}" href="{{ route('teachers.index') }}">All Staff</a>

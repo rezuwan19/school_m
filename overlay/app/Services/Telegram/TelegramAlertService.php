@@ -17,6 +17,21 @@ use Illuminate\Support\Facades\Log;
 
 class TelegramAlertService
 {
+    /** @var array<string, string> */
+    public const REALTIME_SCOPES = [
+        'both' => 'Both (Teachers & Students)',
+        'teacher' => 'Teachers & Staff Only',
+        'student' => 'Students Only',
+        'none' => 'Off (Disable Real-Time Alerts)',
+    ];
+
+    /** @var array<string, string> */
+    public const SUMMARY_SCOPES = [
+        'both' => 'Both (Teachers & Students)',
+        'teacher' => 'Teachers & Staff Only',
+        'student' => 'Students Only',
+    ];
+
     public function botToken(): string
     {
         return trim((string) Setting::get('telegram.bot_token', ''));
@@ -30,6 +45,20 @@ class TelegramAlertService
     public function noticeChatIds(): string
     {
         return trim((string) Setting::get('telegram.notice_chat_id', ''));
+    }
+
+    public function realtimeScope(): string
+    {
+        $val = strtolower(trim((string) Setting::get('telegram.realtime_scope', 'both')));
+
+        return array_key_exists($val, self::REALTIME_SCOPES) ? $val : 'both';
+    }
+
+    public function summaryScope(): string
+    {
+        $val = strtolower(trim((string) Setting::get('telegram.summary_scope', 'both')));
+
+        return array_key_exists($val, self::SUMMARY_SCOPES) ? $val : 'both';
     }
 
     /**
@@ -98,6 +127,17 @@ class TelegramAlertService
             return;
         }
 
+        $scope = $this->realtimeScope();
+        if ($scope === 'none') {
+            return;
+        }
+        if ($scope === 'teacher' && $personType !== 'teacher') {
+            return;
+        }
+        if ($scope === 'student' && $personType !== 'student') {
+            return;
+        }
+
         $school = $this->esc(Setting::get('school.name', 'School'));
         $safeName = $this->esc($name);
         $safeUid = $this->esc($uid);
@@ -149,9 +189,15 @@ class TelegramAlertService
      *
      * @return array{text: string, stats: array<string, mixed>}
      */
-    public function buildDailySummary(?string $date = null): array
+    public function buildDailySummary(?string $date = null, ?string $scope = null): array
     {
         $date ??= today()->toDateString();
+        $resolvedScope = ($scope !== null && array_key_exists($scope, self::SUMMARY_SCOPES))
+            ? $scope
+            : $this->summaryScope();
+        $includeTeachers = in_array($resolvedScope, ['both', 'teacher'], true);
+        $includeStudents = in_array($resolvedScope, ['both', 'student'], true);
+
         $school = Setting::get('school.name', 'School');
         $holiday = (new HolidayCalendar())->forDate($date);
         $year = AcademicYear::current();
@@ -159,7 +205,7 @@ class TelegramAlertService
         $activeTeachers = Teacher::with('user')->where('status', 'active')->get();
         $teacherRecs = Attendance::query()
             ->where('person_type', 'teacher')
-            ->where('attendance_date', $date)
+            ->whereDate('attendance_date', $date)
             ->get()
             ->keyBy('person_id');
 
@@ -168,14 +214,14 @@ class TelegramAlertService
         foreach ($activeTeachers as $t) {
             $tName = $t->user->name ?? $t->employee_no ?? $t->uid;
             $rec = $teacherRecs->get($t->id);
-            if ($rec) {
+            if ($rec && in_array($rec->status, ['present', 'late', 'half_day', 'incomplete_punch'], true)) {
                 $teacherPresentList[] = [
                     'name' => $tName,
                     'uid' => $t->uid,
                     'time' => $rec->check_in_at ? SchoolTime::fmt($rec->check_in_at) : '-',
                     'status' => $rec->status,
                 ];
-            } else {
+            } elseif (! $rec || $rec->status === 'absent') {
                 $teacherAbsentList[] = ['name' => $tName, 'uid' => $t->uid];
             }
         }
@@ -256,43 +302,50 @@ class TelegramAlertService
         $totalAbsent = $holiday ? 0 : max(0, $totalStudents - $totalAttended);
         $overallPct = $totalStudents > 0 ? (int) round(($totalAttended / $totalStudents) * 100) : 0;
 
+        $scopeLabel = self::SUMMARY_SCOPES[$resolvedScope] ?? 'Both (Teachers & Students)';
         $lines = [];
         $lines[] = "📊 <b>" . $this->esc($school) . " — Daily Attendance Report</b>";
+        $lines[] = "<b>Scope:</b> " . $this->esc($scopeLabel);
         $lines[] = "<b>Date:</b> {$date}";
         if ($holiday) {
             $lines[] = "🏖 <b>Holiday:</b> " . $this->esc($holiday['title']);
         }
-        $lines[] = "";
-        $lines[] = "<b>🎓 Students:</b> {$totalAttended}/{$totalStudents} ({$overallPct}%) | Present: {$totalPresent}, Late: {$totalLate}, Absent: {$totalAbsent}";
 
-        if ($classBreakdown !== []) {
+        if ($includeStudents) {
             $lines[] = "";
-            $lines[] = "<b>Class-wise Attendance:</b>";
-            foreach ($classBreakdown as $cb) {
-                $lines[] = "• " . $this->esc($cb['label']) . ": {$cb['attended']}/{$cb['total']} ({$cb['pct']}%) — Absent: {$cb['absent']}";
+            $lines[] = "<b>🎓 Students:</b> {$totalAttended}/{$totalStudents} ({$overallPct}%) | Present: {$totalPresent}, Late: {$totalLate}, Absent: {$totalAbsent}";
+
+            if ($classBreakdown !== []) {
+                $lines[] = "";
+                $lines[] = "<b>Class-wise Attendance:</b>";
+                foreach ($classBreakdown as $cb) {
+                    $lines[] = "• " . $this->esc($cb['label']) . ": {$cb['attended']}/{$cb['total']} ({$cb['pct']}%) — Absent: {$cb['absent']}";
+                }
             }
         }
 
-        $lines[] = "";
-        $lines[] = "<b>👨‍🏫 Teachers Present (" . count($teacherPresentList) . "/" . $activeTeachers->count() . "):</b>";
-        if ($teacherPresentList === []) {
-            $lines[] = "• None";
-        } else {
-            foreach ($teacherPresentList as $tp) {
-                $tag = $tp['status'] === 'late' ? ' (Late)' : '';
-                $lines[] = "• " . $this->esc($tp['name']) . " — {$tp['time']}{$tag}";
-            }
-        }
-
-        if (! $holiday && $teacherAbsentList !== []) {
+        if ($includeTeachers) {
             $lines[] = "";
-            $lines[] = "<b>❌ Teachers Absent (" . count($teacherAbsentList) . "):</b>";
-            foreach ($teacherAbsentList as $ta) {
-                $lines[] = "• " . $this->esc($ta['name']);
+            $lines[] = "<b>👨‍🏫 Teachers Present (" . count($teacherPresentList) . "/" . $activeTeachers->count() . "):</b>";
+            if ($teacherPresentList === []) {
+                $lines[] = "• None";
+            } else {
+                foreach ($teacherPresentList as $tp) {
+                    $tag = $tp['status'] === 'late' ? ' (Late)' : '';
+                    $lines[] = "• " . $this->esc($tp['name']) . " — {$tp['time']}{$tag}";
+                }
+            }
+
+            if (! $holiday && $teacherAbsentList !== []) {
+                $lines[] = "";
+                $lines[] = "<b>❌ Teachers Absent (" . count($teacherAbsentList) . "):</b>";
+                foreach ($teacherAbsentList as $ta) {
+                    $lines[] = "• " . $this->esc($ta['name']);
+                }
             }
         }
 
-        if (! $holiday && $absentStudents !== []) {
+        if ($includeStudents && ! $holiday && $absentStudents !== []) {
             $lines[] = "";
             $lines[] = "<b>❌ Absent Students (" . count($absentStudents) . "):</b>";
             $maxShow = 35;
@@ -306,6 +359,7 @@ class TelegramAlertService
 
         return [
             'text' => implode("\n", $lines),
+            'scope' => $resolvedScope,
             'stats' => [
                 'date' => $date,
                 'holiday' => $holiday,
@@ -329,12 +383,12 @@ class TelegramAlertService
      *
      * @return array{sent: int, failed: int, errors: list<string>, stats: array<string, mixed>}
      */
-    public function sendDailySummary(?string $date = null): array
+    public function sendDailySummary(?string $date = null, ?string $scope = null): array
     {
-        $summary = $this->buildDailySummary($date);
+        $summary = $this->buildDailySummary($date, $scope);
         $res = $this->sendMessage($this->principalChatIds(), $summary['text']);
 
-        return $res + ['stats' => $summary['stats']];
+        return $res + ['stats' => $summary['stats'], 'scope' => $summary['scope']];
     }
 
     /**

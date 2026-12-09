@@ -49,21 +49,59 @@
   </div>
 </div>
 
+<div class="card" style="margin-bottom:1rem">
+  <div class="card-header">
+    <div>
+      <span class="eyebrow">Alert Variations</span>
+      <h2>Telegram Attendance Scope (Teachers / Students / Both)</h2>
+      <p class="mute" style="margin-top:.15rem">Choose whether to send Teacher alerts, Student alerts, or Both for real-time scans and scheduled daily summaries.</p>
+    </div>
+  </div>
+  <form method="post" action="{{ route('alerts.preferences') }}" class="row" style="align-items:end">
+    @csrf
+    <div>
+      <label for="tg_realtime_scope">Real-Time Check-In / Check-Out Alerts</label>
+      <select id="tg_realtime_scope" name="realtime_scope" style="width:100%">
+        @foreach ($realtimeScopes as $rk => $rl)
+          <option value="{{ $rk }}" @selected($realtimeScope === $rk)>{{ $rl }}</option>
+        @endforeach
+      </select>
+    </div>
+    <div>
+      <label for="tg_summary_scope">Default Daily Summary (17:00 Scheduled)</label>
+      <select id="tg_summary_scope" name="summary_scope" style="width:100%">
+        @foreach ($summaryScopes as $sk => $sl)
+          <option value="{{ $sk }}" @selected($summaryScope === $sk)>{{ $sl }}</option>
+        @endforeach
+      </select>
+    </div>
+    <div class="fit">
+      <button type="submit">Save Variations</button>
+    </div>
+  </form>
+</div>
+
 <div class="card">
   <div class="card-header">
     <div>
       <h2>Daily Attendance &amp; Absent Summary — <span class="num">{{ $date }}</span></h2>
-      <p class="mute" style="margin-top:.15rem">Scheduled automatically at 17:00 daily, or send manually right now to Principal / Headmaster.</p>
+      <p class="mute" style="margin-top:.15rem">Preview or send <strong>Teachers Only</strong>, <strong>Students Only</strong>, or <strong>Both</strong> right now.</p>
     </div>
     <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">
-      <form method="get" action="{{ route('alerts.index') }}" class="inline" style="display:flex;gap:.4rem;align-items:center">
+      <form method="get" action="{{ route('alerts.index') }}" class="inline" style="display:flex;gap:.4rem;align-items:center;flex-wrap:wrap">
         <input type="date" name="date" value="{{ $date }}">
-        <button type="submit" class="sec sm">Load</button>
+        <select name="scope">
+          @foreach ($summaryScopes as $sk => $sl)
+            <option value="{{ $sk }}" @selected($previewScope === $sk)>{{ $sl }}</option>
+          @endforeach
+        </select>
+        <button type="submit" class="sec sm">Preview</button>
       </form>
       <form method="post" action="{{ route('alerts.send_summary') }}" class="inline">
         @csrf
         <input type="hidden" name="date" value="{{ $date }}">
-        <button type="submit" @disabled(! $configured['bot_token'] || $configured['principal_chat_id'] === '')>Send Summary to Principal</button>
+        <input type="hidden" name="scope" value="{{ $previewScope }}">
+        <button type="submit" @disabled(! $configured['bot_token'] || $configured['principal_chat_id'] === '')>Send ({{ $summaryScopes[$previewScope] ?? 'Both' }})</button>
       </form>
     </div>
   </div>
