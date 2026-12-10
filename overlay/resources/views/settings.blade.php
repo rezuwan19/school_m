@@ -100,7 +100,7 @@
             <option value="{{ $fmtKey }}" @selected($values[$key] === $fmtKey)>{{ $fmtLabel }}</option>
           @endforeach
         </select>
-      @elseif (in_array($key, ['attendance.start_time', 'attendance.end_time', 'attendance.checkout_after', 'attendance.absent_cutoff_time'], true))
+      @elseif (in_array($key, ['attendance.start_time', 'attendance.teacher_start_time', 'attendance.end_time', 'attendance.checkout_after', 'attendance.absent_cutoff_time'], true))
         <div style="display:flex;align-items:center;gap:.65rem;flex-wrap:wrap" @if ($key === 'attendance.absent_cutoff_time') id="biometric-settings" @endif>
           <input id="setting_{{ $inputName }}" type="time" name="{{ $inputName }}" value="{{ $values[$key] }}" style="max-width:220px">
           <span class="tag num">Active: {{ \App\Support\SchoolTime::fmt($values[$key]) }}</span>

@@ -103,6 +103,7 @@ class AttendanceRuleResolver
         $startTime = $this->firstNonEmpty([
             $teacherShift?->start_time,
             $defaultShift?->start_time,
+            Setting::get('attendance.teacher_start_time'),
             Setting::get('attendance.start_time', '08:00'),
         ], '08:00');
 

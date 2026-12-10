@@ -15,10 +15,18 @@ use DateTimeImmutable;
 
 class AttendanceService
 {
-    public static function resolver(): AttendanceResolver
+    public static function resolver(?string $personType = null): AttendanceResolver
     {
+        $startTime = Setting::get('attendance.start_time', '08:00');
+        if ($personType === 'teacher') {
+            $teacherStart = trim((string) Setting::get('attendance.teacher_start_time', ''));
+            if ($teacherStart !== '') {
+                $startTime = $teacherStart;
+            }
+        }
+
         return new AttendanceResolver(
-            Setting::get('attendance.start_time', '08:00'),
+            $startTime,
             (int) Setting::get('attendance.late_after_minutes', '10'),
             (int) Setting::get('attendance.min_gap_seconds', '60'),
             Setting::get('attendance.checkout_after', '12:00'),
@@ -76,7 +84,7 @@ class AttendanceService
 
         $date = $now->format('Y-m-d');
         $rec = Attendance::query()->where('person_type', $parsed['type'])->where('person_id', $p->id)->whereDate('attendance_date', $date)->first();
-        $d = self::resolver()->decide(
+        $d = self::resolver($parsed['type'])->decide(
             ($rec && $rec->check_in_at)
                 ? ['check_in_at' => $rec->check_in_at->format('Y-m-d H:i:s'), 'check_out_at' => $rec->check_out_at?->format('Y-m-d H:i:s')]
                 : null,
@@ -113,7 +121,7 @@ class AttendanceService
                     'is_incomplete_punch' => false,
                 ];
                 if ($rec->status === 'incomplete_punch' && $rec->check_in_at) {
-                    $inCheck = self::resolver()->decide(
+                    $inCheck = self::resolver($parsed['type'])->decide(
                         null,
                         new DateTimeImmutable($rec->check_in_at->format('Y-m-d H:i:s'), $now->getTimezone())
                     );
