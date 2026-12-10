@@ -407,9 +407,26 @@ class TeacherProfileRequestController extends Controller
                     Storage::disk($existingDoc->disk)->delete($existingDoc->file_path);
                 }
 
-                $ext = pathinfo($stagedPath, PATHINFO_EXTENSION) ?: 'bin';
+                $ext = pathinfo($stagedPath, PATHINFO_EXTENSION) ?: match (strtolower((string) ($meta['mime_type'] ?? ''))) {
+                    'image/jpeg', 'image/jpg' => 'jpg',
+                    'image/png' => 'png',
+                    'application/pdf' => 'pdf',
+                    default => 'bin',
+                };
                 $finalPath = "private/teacher-docs/{$teacher->uid}/" . Str::random(32) . '.' . $ext;
-                Storage::disk($disk)->move($stagedPath, $finalPath);
+                $moved = false;
+                try {
+                    $moved = Storage::disk($disk)->move($stagedPath, $finalPath);
+                } catch (\Throwable) {
+                    $moved = false;
+                }
+                if (! $moved || ! Storage::disk($disk)->exists($finalPath)) {
+                    $bytes = Storage::disk($disk)->get($stagedPath);
+                    Storage::disk($disk)->put($finalPath, $bytes);
+                    if (Storage::disk($disk)->exists($finalPath)) {
+                        Storage::disk($disk)->delete($stagedPath);
+                    }
+                }
 
                 TeacherDocument::updateOrCreate(
                     ['teacher_id' => $teacher->id, 'doc_type' => $docType],
