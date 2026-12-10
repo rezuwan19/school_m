@@ -98,6 +98,9 @@
       @if (Route::has('audit_logs.index'))
         <a class="btn sec sm" href="{{ route('audit_logs.index') }}">Audit logs</a>
       @endif
+      @if (Route::has('admin.backups.index'))
+        <a class="btn sec sm" href="{{ route('admin.backups.index') }}">Backup System</a>
+      @endif
     @endcan
     @if (Route::has('account.edit'))
       <a class="btn sec sm" href="{{ route('account.edit') }}#change-password">My Account &amp; Change Password</a>

@@ -2,6 +2,7 @@
 
 use App\Models\Setting;
 use App\Services\Biometric\BiometricAttendanceProcessor;
+use App\Services\System\BackupService;
 use App\Services\Telegram\TelegramAlertService;
 use App\Support\SchoolTime;
 use Carbon\CarbonImmutable;
@@ -56,3 +57,11 @@ try {
 
 Schedule::command('attendance:finalize-daily')->dailyAt($finalizeTime);
 Schedule::command('attendance:finalize-daily')->dailyAt('17:05');
+
+Artisan::command('backup:database {--mode=db}', function (BackupService $backups) {
+    $mode = (string) ($this->option('mode') ?: 'db');
+    $created = $backups->createBackup($mode);
+    $this->info("Backup created: {$created['name']} ({$created['size_human']})");
+})->purpose('Create a database or full backup archive and prune old backups');
+
+Schedule::command('backup:database --mode=db')->dailyAt('02:00');
