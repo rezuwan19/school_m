@@ -58,10 +58,10 @@ try {
 Schedule::command('attendance:finalize-daily')->dailyAt($finalizeTime);
 Schedule::command('attendance:finalize-daily')->dailyAt('17:05');
 
-Artisan::command('backup:database {--mode=db}', function (BackupService $backups) {
-    $mode = (string) ($this->option('mode') ?: 'db');
+Artisan::command('backup:database {--mode=full}', function (BackupService $backups) {
+    $mode = (string) ($this->option('mode') ?: 'full');
     $created = $backups->createBackup($mode);
     $this->info("Backup created: {$created['name']} ({$created['size_human']})");
-})->purpose('Create a database or full backup archive and prune old backups');
+})->purpose('Create a complete backup ZIP (DB + files) and replace the previous backup');
 
-Schedule::command('backup:database --mode=db')->dailyAt('02:00');
+Schedule::command('backup:database --mode=full')->dailyAt('02:00');

@@ -14,24 +14,22 @@ class BackupController extends Controller
     public function index(BackupService $service): View
     {
         $backups = $service->listBackups();
-        $totalBytes = array_sum(array_column($backups, 'size'));
+        $latest = $backups[0] ?? null;
 
         return view('backups.index', [
             'backups' => $backups,
-            'totalSizeHuman' => $totalBytes >= 1048576
-                ? number_format($totalBytes / 1048576, 2) . ' MB'
-                : number_format($totalBytes / 1024, 1) . ' KB',
-            'maxRetained' => BackupService::MAX_RETAINED_BACKUPS,
+            'latest' => $latest,
             'zipAvailable' => class_exists(\ZipArchive::class),
         ]);
     }
 
-    public function store(Request $request, BackupService $service): RedirectResponse
+    public function store(Request $request, BackupService $service): RedirectResponse|BinaryFileResponse
     {
         $v = $request->validate([
             'mode' => ['nullable', 'in:db,full'],
+            'download_now' => ['nullable', 'boolean'],
         ]);
-        $mode = $v['mode'] ?? 'db';
+        $mode = $v['mode'] ?? 'full';
 
         $created = $service->createBackup($mode);
 
@@ -39,13 +37,17 @@ class BackupController extends Controller
             'backup.created',
             null,
             null,
-            ['filename' => $created['name'], 'type' => $created['type'], 'size' => $created['size']],
+            ['filename' => $created['name'], 'type' => $created['type'], 'size' => $created['size'], 'files_count' => $created['files_count']],
             $request->user()?->id,
             $request->ip(),
-            "Created {$created['type']} backup ({$created['name']}, {$created['size_human']})"
+            "Created {$created['type']} ({$created['name']}, {$created['size_human']}) — replaced previous backup"
         );
 
-        return back()->with('status', "Backup created: {$created['name']} ({$created['size_human']}).");
+        if ($request->boolean('download_now')) {
+            return response()->download($created['path'], $created['name']);
+        }
+
+        return back()->with('status', "Full backup created ({$created['name']}, {$created['size_human']}). Previous backup replaced automatically.");
     }
 
     public function download(Request $request, string $filename, BackupService $service): BinaryFileResponse
@@ -64,6 +66,49 @@ class BackupController extends Controller
         );
 
         return response()->download($path, basename($path));
+    }
+
+    public function restore(Request $request, BackupService $service): RedirectResponse
+    {
+        $request->validate([
+            'backup_zip' => ['nullable', 'file', 'mimes:zip', 'max:204800'],
+            'server_filename' => ['nullable', 'string', 'max:120'],
+            'confirm_restore' => ['required', 'accepted'],
+        ]);
+
+        $zipPath = null;
+        $sourceLabel = '';
+
+        if ($request->hasFile('backup_zip')) {
+            $uploaded = $request->file('backup_zip');
+            $zipPath = $uploaded->getRealPath();
+            $sourceLabel = (string) $uploaded->getClientOriginalName();
+        } elseif ($request->filled('server_filename')) {
+            $zipPath = $service->resolvePath((string) $request->input('server_filename'));
+            $sourceLabel = basename((string) $request->input('server_filename'));
+        }
+
+        if (! $zipPath || ! is_file($zipPath)) {
+            return back()->withErrors(['backup_zip' => 'Please upload a valid backup .zip file or select the saved server backup.']);
+        }
+
+        try {
+            $res = $service->restoreFromZip($zipPath);
+        } catch (\Throwable $e) {
+            return back()->withErrors(['backup_zip' => 'Restore failed: ' . $e->getMessage()]);
+        }
+
+        AuditLog::record(
+            'backup.restored',
+            null,
+            null,
+            ['source' => $sourceLabel, 'statements' => $res['statements'], 'files_restored' => $res['files_restored']],
+            $request->user()?->id,
+            $request->ip(),
+            "Restored full system from backup {$sourceLabel} ({$res['statements']} SQL statements, {$res['files_restored']} files)"
+        );
+
+        return back()->with('status', "System restored cleanly from '{$sourceLabel}' ({$res['statements']} SQL statements, {$res['files_restored']} uploaded files restored).");
     }
 
     public function destroy(Request $request, string $filename, BackupService $service): RedirectResponse

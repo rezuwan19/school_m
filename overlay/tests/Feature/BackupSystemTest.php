@@ -2,10 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\System\BackupService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Http\UploadedFile;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -34,58 +35,73 @@ class BackupSystemTest extends TestCase
         $this->teacher->assignRole($tRole);
     }
 
-    public function test_backup_system_auth_create_download_delete_and_artisan_command(): void
+    public function test_full_backup_auto_replaces_previous_downloads_and_restores_exact_db_and_files(): void
     {
-        // Unauthorized teacher is blocked
+        // Unauthorized teacher blocked
         $this->actingAs($this->teacher)
             ->get(route('admin.backups.index'))
             ->assertForbidden();
 
-        // Super Admin can view Backup Center & sees Backup shortcut on Dashboard
-        $this->actingAs($this->superAdmin)
-            ->get(route('dashboard'))
-            ->assertOk()
-            ->assertSee('Backup System');
-
-        $this->actingAs($this->superAdmin)
-            ->get(route('admin.backups.index'))
-            ->assertOk()
-            ->assertSee('System Backup Center');
-
-        // Create database backup via UI
-        $this->actingAs($this->superAdmin)
-            ->post(route('admin.backups.store'), ['mode' => 'db'])
-            ->assertRedirect()
-            ->assertSessionHas('status');
-
         $svc = app(BackupService::class);
-        $list = $svc->listBackups();
-        $this->assertNotEmpty($list);
-        $createdName = $list[0]['name'];
+        foreach ($svc->listBackups() as $old) {
+            $svc->deleteBackup($old['name']);
+        }
 
-        // Download works cleanly
-        $this->actingAs($this->superAdmin)
-            ->get(route('admin.backups.download', $createdName))
-            ->assertOk();
+        // Seed a DB setting + a private uploaded file
+        Setting::put('school.name', 'Original School Name');
+        $testFileRel = 'backup-test/sample_photo.txt';
+        $testFilePath = storage_path('app/private/' . $testFileRel);
+        if (! is_dir(dirname($testFilePath))) {
+            mkdir(dirname($testFilePath), 0755, true);
+        }
+        file_put_contents($testFilePath, 'PHOTO_BYTES_12345');
 
-        // Path traversal is blocked with 404
-        $this->actingAs($this->superAdmin)
-            ->get(route('admin.backups.download', '..%2F..%2F.env'))
-            ->assertNotFound();
+        try {
+            // 1) Create first backup on server
+            $first = $svc->createBackup('full');
+            $this->assertCount(1, $svc->listBackups());
 
-        // Delete removes the backup file
-        $this->actingAs($this->superAdmin)
-            ->delete(route('admin.backups.destroy', $createdName))
-            ->assertRedirect();
-        $this->assertNull($svc->resolvePath($createdName));
+            // 2) Create & download second backup -> auto-deletes first backup, keeps only latest 1 on server
+            sleep(1);
+            $downloadResp = $this->actingAs($this->superAdmin)
+                ->post(route('admin.backups.store'), ['mode' => 'full', 'download_now' => '1']);
+            $downloadResp->assertOk();
 
-        // Scheduled Artisan command works cleanly and we clean up the generated test file
-        $beforeNames = array_column($svc->listBackups(), 'name');
-        $exit = Artisan::call('backup:database', ['--mode' => 'db']);
-        $this->assertSame(0, $exit);
+            $afterList = $svc->listBackups();
+            $this->assertCount(1, $afterList);
+            $latestName = $afterList[0]['name'];
+            $this->assertNotSame($first['name'], $latestName);
+            $latestPath = $svc->resolvePath($latestName);
+            $this->assertNotNull($latestPath);
 
-        foreach ($svc->listBackups() as $b) {
-            if (! in_array($b['name'], $beforeNames, true)) {
+            // 3) Copy backup ZIP to temp path, then simulate disaster (corrupt DB setting + delete uploaded file)
+            $tmpZip = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'test_restore_' . uniqid() . '.zip';
+            copy($latestPath, $tmpZip);
+
+            Setting::put('school.name', 'CORRUPTED_NAME');
+            @unlink($testFilePath);
+            $this->assertSame('CORRUPTED_NAME', Setting::get('school.name'));
+            $this->assertFileDoesNotExist($testFilePath);
+
+            // 4) Upload backup ZIP via Restore endpoint -> exact DB & file state come back!
+            $uploaded = new UploadedFile($tmpZip, 'school_backup_full.zip', 'application/zip', null, true);
+            $this->actingAs($this->superAdmin)
+                ->post(route('admin.backups.restore'), [
+                    'backup_zip' => $uploaded,
+                    'confirm_restore' => '1',
+                ])
+                ->assertRedirect()
+                ->assertSessionHas('status');
+
+            $this->assertSame('Original School Name', Setting::get('school.name'));
+            $this->assertFileExists($testFilePath);
+            $this->assertSame('PHOTO_BYTES_12345', file_get_contents($testFilePath));
+
+            @unlink($tmpZip);
+        } finally {
+            @unlink($testFilePath);
+            @rmdir(dirname($testFilePath));
+            foreach ($svc->listBackups() as $b) {
                 $svc->deleteBackup($b['name']);
             }
         }

@@ -2,8 +2,8 @@
 
 namespace App\Services\System;
 
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
@@ -11,7 +11,8 @@ use ZipArchive;
 
 class BackupService
 {
-    public const MAX_RETAINED_BACKUPS = 14;
+    /** Keep only the single latest backup on the server; creating a new one replaces the previous. */
+    public const MAX_RETAINED_BACKUPS = 1;
 
     public function backupDir(): string
     {
@@ -24,7 +25,7 @@ class BackupService
     }
 
     /**
-     * List all existing backup archives sorted newest-first.
+     * List existing backup archives sorted newest-first.
      *
      * @return list<array{name: string, type: string, size: int, size_human: string, created_at: string, timestamp: int}>
      */
@@ -44,7 +45,7 @@ class BackupService
             }
             $size = (int) filesize($path);
             $mtime = (int) filemtime($path);
-            $type = str_contains($name, '_full_') ? 'Full (DB + Files)' : 'Database Only';
+            $type = str_contains($name, '_full_') ? 'Full Backup (DB + Files)' : 'Database Only';
 
             $list[] = [
                 'name' => $name,
@@ -62,18 +63,20 @@ class BackupService
     }
 
     /**
-     * Create a database-only or full (database + uploaded documents/photos) backup.
+     * Create a complete backup ZIP (database + all uploaded photos/docs + manifest)
+     * and automatically delete all previous backups on the server so only the latest remains.
      *
-     * @return array{name: string, path: string, size: int, size_human: string, type: string}
+     * @return array{name: string, path: string, size: int, size_human: string, type: string, files_count: int}
      */
-    public function createBackup(string $mode = 'db'): array
+    public function createBackup(string $mode = 'full'): array
     {
-        $mode = $mode === 'full' ? 'full' : 'db';
+        $mode = $mode === 'db' ? 'db' : 'full';
         $dir = $this->backupDir();
         $stamp = date('Ymd_His');
         $prefix = $mode === 'full' ? 'school_backup_full_' : 'school_backup_db_';
 
         $sqlDump = $this->dumpDatabaseToString();
+        $filesCount = 0;
 
         if (class_exists(ZipArchive::class)) {
             $filename = $prefix . $stamp . '.zip';
@@ -87,18 +90,31 @@ class BackupService
             $zip->addFromString('database.sql', $sqlDump);
 
             if ($mode === 'full') {
-                $this->addStorageFilesToZip($zip);
+                $filesCount = $this->addStorageFilesToZip($zip);
             }
 
+            $manifest = [
+                'app' => 'School SMS',
+                'mode' => $mode,
+                'driver' => DB::connection()->getDriverName(),
+                'created_at' => now()->toIso8601String(),
+                'database_sha256' => hash('sha256', $sqlDump),
+                'files_count' => $filesCount,
+            ];
+            $zip->addFromString('manifest.json', json_encode($manifest, JSON_PRETTY_PRINT));
             $zip->close();
         } else {
-            // Fallback when PHP zip extension is unavailable: save raw SQL dump
             $filename = 'school_backup_db_' . $stamp . '.sql';
             $fullPath = $dir . DIRECTORY_SEPARATOR . $filename;
             file_put_contents($fullPath, $sqlDump);
         }
 
-        $this->pruneOldBackups(self::MAX_RETAINED_BACKUPS);
+        // Automatically remove every older backup so only this latest backup remains on the server
+        foreach (glob($dir . DIRECTORY_SEPARATOR . 'school_backup_*.*') ?: [] as $existingPath) {
+            if (is_file($existingPath) && basename($existingPath) !== $filename) {
+                @unlink($existingPath);
+            }
+        }
 
         $size = (int) filesize($fullPath);
 
@@ -107,7 +123,102 @@ class BackupService
             'path' => $fullPath,
             'size' => $size,
             'size_human' => $this->formatBytes($size),
-            'type' => $mode === 'full' ? 'Full (DB + Files)' : 'Database Only',
+            'type' => $mode === 'full' ? 'Full Backup (DB + Files)' : 'Database Only',
+            'files_count' => $filesCount,
+        ];
+    }
+
+    /**
+     * Restore complete database and uploaded files from a backup ZIP archive.
+     *
+     * @return array{statements: int, files_restored: int}
+     */
+    public function restoreFromZip(string $zipPath): array
+    {
+        if (! is_file($zipPath)) {
+            throw new RuntimeException('Backup ZIP file not found.');
+        }
+        if (! class_exists(ZipArchive::class)) {
+            throw new RuntimeException('PHP ZipArchive extension is required to restore a backup ZIP.');
+        }
+
+        $zip = new ZipArchive();
+        if ($zip->open($zipPath) !== true) {
+            throw new RuntimeException('Invalid or corrupted ZIP archive.');
+        }
+
+        try {
+            $sqlDump = $zip->getFromName('database.sql');
+            if ($sqlDump === false || trim($sqlDump) === '') {
+                throw new RuntimeException('Backup ZIP is missing database.sql.');
+            }
+
+            // Optional integrity check if manifest.json is present
+            $manifestRaw = $zip->getFromName('manifest.json');
+            if ($manifestRaw !== false) {
+                $manifest = json_decode($manifestRaw, true);
+                if (is_array($manifest) && ! empty($manifest['database_sha256'])) {
+                    $actualHash = hash('sha256', $sqlDump);
+                    if (! hash_equals((string) $manifest['database_sha256'], $actualHash)) {
+                        throw new RuntimeException('Backup integrity check failed: database.sql checksum mismatch.');
+                    }
+                }
+            }
+
+            // 1. Restore database statements
+            $statementsExecuted = $this->executeSqlDump($sqlDump);
+
+            // 2. Restore uploaded files (files/private/* and files/public/*) with zip-slip protection
+            $filesRestored = 0;
+            $privateRoot = storage_path('app/private');
+            $publicRoot = storage_path('app/public');
+
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entryName = $zip->getNameIndex($i);
+                if (! is_string($entryName) || str_ends_with($entryName, '/')) {
+                    continue;
+                }
+                if (str_contains($entryName, '..') || str_starts_with($entryName, '/')) {
+                    continue;
+                }
+
+                $targetPath = null;
+                if (str_starts_with($entryName, 'files/private/')) {
+                    $rel = substr($entryName, strlen('files/private/'));
+                    $targetPath = $privateRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);
+                } elseif (str_starts_with($entryName, 'files/public/')) {
+                    $rel = substr($entryName, strlen('files/public/'));
+                    $targetPath = $publicRoot . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);
+                }
+
+                if ($targetPath === null) {
+                    continue;
+                }
+
+                $parentDir = dirname($targetPath);
+                if (! is_dir($parentDir)) {
+                    mkdir($parentDir, 0755, true);
+                }
+
+                $bytes = $zip->getFromIndex($i);
+                if ($bytes !== false) {
+                    file_put_contents($targetPath, $bytes);
+                    $filesRestored++;
+                }
+            }
+        } finally {
+            $zip->close();
+        }
+
+        try {
+            Artisan::call('cache:clear');
+        } catch (\Throwable) {
+            // Safe to ignore in restricted environments
+        }
+
+        return [
+            'statements' => $statementsExecuted,
+            'files_restored' => $filesRestored,
         ];
     }
 
@@ -133,30 +244,127 @@ class BackupService
         return @unlink($path);
     }
 
-    public function pruneOldBackups(int $keep = self::MAX_RETAINED_BACKUPS): int
-    {
-        $all = $this->listBackups();
-        if (count($all) <= $keep) {
-            return 0;
-        }
-
-        $removed = 0;
-        foreach (array_slice($all, $keep) as $old) {
-            if ($this->deleteBackup($old['name'])) {
-                $removed++;
-            }
-        }
-
-        return $removed;
-    }
-
     public function isValidFilename(string $name): bool
     {
         return (bool) preg_match('/^school_backup_(db|full)_\d{8}_\d{6}\.(zip|sql)$/', $name);
     }
 
     /**
-     * Dump the current database cleanly using pure-PHP PDO (works on MySQL, MariaDB, and SQLite).
+     * Execute a SQL dump safely statement-by-statement (respecting quoted strings & escapes).
+     */
+    private function executeSqlDump(string $sql): int
+    {
+        $conn = DB::connection();
+        $driver = $conn->getDriverName();
+        $pdo = $conn->getPdo();
+
+        $statements = $this->splitSqlStatements($sql);
+        $count = 0;
+
+        if ($driver === 'mysql' || $driver === 'mariadb') {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS=0;');
+        } elseif ($driver === 'sqlite') {
+            $pdo->exec('PRAGMA foreign_keys=OFF;');
+        }
+
+        try {
+            foreach ($statements as $stmt) {
+                $trimmed = trim($stmt);
+                if ($trimmed === '') {
+                    continue;
+                }
+                // Skip transaction wrappers inside dump if already inside a PHPUnit/DB transaction
+                $upper = strtoupper($trimmed);
+                if (in_array($upper, ['BEGIN TRANSACTION', 'BEGIN', 'COMMIT'], true)) {
+                    continue;
+                }
+                $pdo->exec($trimmed);
+                $count++;
+            }
+        } finally {
+            if ($driver === 'mysql' || $driver === 'mariadb') {
+                $pdo->exec('SET FOREIGN_KEY_CHECKS=1;');
+            } elseif ($driver === 'sqlite') {
+                $pdo->exec('PRAGMA foreign_keys=ON;');
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Split SQL dump into individual statements without breaking on semicolons inside quotes.
+     *
+     * @return list<string>
+     */
+    private function splitSqlStatements(string $sql): array
+    {
+        $statements = [];
+        $buf = '';
+        $len = strlen($sql);
+        $inSingle = false;
+        $inDouble = false;
+
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $sql[$i];
+            $next = ($i + 1 < $len) ? $sql[$i + 1] : '';
+
+            // Skip -- line comments when outside quotes
+            if (! $inSingle && ! $inDouble && $ch === '-' && $next === '-') {
+                while ($i < $len && $sql[$i] !== "\n") {
+                    $i++;
+                }
+                continue;
+            }
+
+            if ($ch === "'" && ! $inDouble) {
+                if ($inSingle && $next === "'") {
+                    $buf .= "''";
+                    $i++;
+                    continue;
+                }
+                $inSingle = ! $inSingle;
+                $buf .= $ch;
+                continue;
+            }
+
+            if ($ch === '"' && ! $inSingle) {
+                if ($inDouble && $next === '"') {
+                    $buf .= '""';
+                    $i++;
+                    continue;
+                }
+                $inDouble = ! $inDouble;
+                $buf .= $ch;
+                continue;
+            }
+
+            if ($ch === '\\' && ($inSingle || $inDouble) && $i + 1 < $len) {
+                $buf .= $ch . $next;
+                $i++;
+                continue;
+            }
+
+            if ($ch === ';' && ! $inSingle && ! $inDouble) {
+                if (trim($buf) !== '') {
+                    $statements[] = trim($buf);
+                }
+                $buf = '';
+                continue;
+            }
+
+            $buf .= $ch;
+        }
+
+        if (trim($buf) !== '') {
+            $statements[] = trim($buf);
+        }
+
+        return $statements;
+    }
+
+    /**
+     * Dump the current database cleanly using pure-PHP PDO (MySQL, MariaDB, SQLite).
      */
     private function dumpDatabaseToString(): string
     {
@@ -201,9 +409,7 @@ class BackupService
             return implode("\n", $out) . "\n";
         }
 
-        // SQLite portable SQL dump
         $out[] = 'PRAGMA foreign_keys=OFF;';
-        $out[] = 'BEGIN TRANSACTION;';
         $out[] = '';
 
         $tables = $conn->select("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
@@ -225,39 +431,43 @@ class BackupService
             $out[] = '';
         }
 
-        $out[] = 'COMMIT;';
         $out[] = 'PRAGMA foreign_keys=ON;';
 
         return implode("\n", $out) . "\n";
     }
 
-    private function addStorageFilesToZip(ZipArchive $zip): void
+    private function addStorageFilesToZip(ZipArchive $zip): int
     {
+        $count = 0;
         $roots = [
             'files/private' => storage_path('app/private'),
             'files/public' => storage_path('app/public'),
         ];
 
         foreach ($roots as $zipPrefix => $rootDir) {
-            if (! is_dir($rootDir)) {
+            $realRoot = realpath($rootDir);
+            if (! $realRoot || ! is_dir($realRoot)) {
                 continue;
             }
             $iter = new RecursiveIteratorIterator(
-                new RecursiveDirectoryIterator($rootDir, RecursiveDirectoryIterator::SKIP_DOTS),
+                new RecursiveDirectoryIterator($realRoot, RecursiveDirectoryIterator::SKIP_DOTS),
                 RecursiveIteratorIterator::LEAVES_ONLY
             );
             foreach ($iter as $file) {
-                if (! $file->isFile()) {
+                if (! $file->isFile() || $file->getFilename() === '.gitignore') {
                     continue;
                 }
                 $real = $file->getRealPath();
                 if (! $real) {
                     continue;
                 }
-                $rel = ltrim(str_replace([$rootDir, '\\'], ['', '/'], $real), '/');
+                $rel = ltrim(str_replace([$realRoot, '\\'], ['', '/'], $real), '/');
                 $zip->addFile($real, $zipPrefix . '/' . $rel);
+                $count++;
             }
         }
+
+        return $count;
     }
 
     private function formatBytes(int $bytes): string
