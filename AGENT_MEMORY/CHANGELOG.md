@@ -1,0 +1,48 @@
+# Project Changelog
+
+## 2026-12-10
+- **`c417f97` — Teacher In Time (08:45 AM) & Bilingual Settings:**
+  - Added separate `attendance.teacher_start_time` (`08:45 AM`) distinct from Class/Student `attendance.start_time` (`09:00 AM`) and Closing/Check-Out `attendance.end_time` (`04:00 PM`).
+  - Converted all `/settings` labels and descriptions to **English + বাংলা**.
+- **`d0f09b3` — Universal Search Fix, Money Receipts Search & Live Filters:**
+  - Fixed `UniversalSearchController` SQL error (`birth_cert_no` → `birth_certificate_no`).
+  - Added **Money Receipts (Bills)** category to Universal Search (`/search?scope=receipts`) and Dashboard Quick Shortcuts.
+  - Added zero-latency instant table filtering on Staff Directory (`/teachers`), Students (`/students`), and Collection Report (`/fees/collection`).
+- **`746375d` & `d7aeea4` — System Backup & Restore Center (`/admin/backups`):**
+  - Built 1-click **Full System Backup (DB + Uploaded Photos/Docs + SHA-256 manifest ZIP)**.
+  - Enforced auto-replace (creating a new backup deletes previous server backups; keeps only latest 1).
+  - Added **1-Click ZIP Upload Restore** with SQL statement parser, zip-slip protection, and checksum verification.
+  - Scheduled automatic daily backup at `02:00 AM` (`backup:database --mode=full`).
+- **`9c6d2a2` — Termux Photo Upload Fix (Android `/sdcard` FUSE Bug):**
+  - Diagnosed 0-byte photo uploads on Termux caused by `/sdcard` FUSE blocking Flysystem `chmod`/`LOCK_EX`.
+  - Moved Termux `storage/app/private` symlink to native Linux ext4 (`~/ServerData/ams/uploads`) and added copy-verify fallback in `TeacherProfileRequestController`.
+
+## 2026-12-09
+- **`b68d4cf` — Monthly Teacher Attendance History & Clickable Dashboard Cards:**
+  - Added `/attendance/teachers/monthly` summary matrix and per-teacher date-by-date attendance history card (`#attendance-history`) on `/teachers/{uid}`.
+  - Made all Dashboard stat cards clickable drill-downs (Today's Collections, Monthly Collections, Dues, Overall Collections, Active Students, Visual Attendance, Monthly Teacher Attendance).
+- **`f1fe4cc` — Dedicated Scanner PC Exemption:**
+  - Exempted `attendance_scanner` (and `super_admin`/`principal`) from all attendance tracking, reports, finalizer, and Telegram absent lists (`Teacher::scopeAttendanceTracked()`).
+- **`cc9fef1` — Universal Search & Telegram Variations:**
+  - Built `/search` (Universal Search) and Staff Directory search.
+  - Added configurable Telegram alert scope variations (`Teachers Only` / `Students Only` / `Both` / `Off`) for both real-time alerts and daily summaries.
+- **`8c67f56` — Main Scan Money Receipt Lookup & A-to-Z Receipt Customization:**
+  - Enabled `/scan` to open Money Receipts by barcode number or QR URL.
+  - Expanded `ReceiptConfig` to 33 grouped A-to-Z field toggles including individual Collector/Staff variations (Name, Role, Employee No., Staff UID, Email, Phone, Entry Time).
+- **`1534a72` — 20-Min Check-Out Cooldown & First-In / Last-Out:**
+  - Replaced rigid `12:00` checkout lock with configurable `attendance.checkout_min_minutes` (`20` min) so emergency early leaves work anytime while last scan of the day updates `check_out_at`.
+- **`eb786ed` — Hotfix for System-Absent Scan 500 & Checkout Status Recovery:**
+  - Fixed `500 Server Error` when scanning a teacher marked system `absent` (`check_in_at = NULL`).
+  - Fixed `AttendanceService::scan()` check-out to restore `status` from `incomplete_punch` back to `present`/`late`.
+
+## 2026-12-08
+- **`420715b` — ZKTeco SenseFace 2A Biometric Attendance Integration (Phases 3A + 3B + 3C):**
+  - **Phase 3A:** 3 migrations (`attendance_shifts`, `biometric_devices`, `biometric_device_logs`, `biometric_user_mappings`, `biometric_raw_logs`, `teacher_leaves`, extended `teachers` & `attendances`), 6 models, `ZktecoPayloadParser`, `ZktecoAdmsController` (`/iclock/*`), `BiometricAdmsIntegrationTest`.
+  - **Phase 3B:** Raw-log audit link migration (`2026_12_08_000004`), `AttendanceRuleResolver` (3-tier precedence), `BiometricAttendanceProcessor` (rapid-tap filter, states 0–5, single-grace late, early leave, half-day, manual override guard, retroactive recalculation, `finalizeDaily`), `attendance:finalize-daily` scheduler, `BiometricAttendanceProcessorTest`.
+  - **Phase 3C:** Admin UI for Biometric Devices (`/admin/biometric/devices`), Teacher PIN Mappings (`/admin/biometric/mappings`), Shifts (`/admin/attendance/shifts`), Teacher Leaves (`/admin/attendance/leaves`), Raw Logs & Recalculation (`/admin/biometric/raw-logs`), Settings integration, Attendance Report badges, `BiometricAdminUiTest` (`39 tests, 384 assertions` passing).
+
+## Earlier Milestones (2026-12-05 → 2026-12-07)
+- Audit Log System (`/audit-logs`, `AuditMutationMiddleware`).
+- Bulk CSV import of 27 teachers on Termux, multi-identifier login (email/phone/UID/emp_no), admin password reset.
+- Teacher attendance privacy (`/my-attendance`) & self-profile update approval workflow (`/my-profile`).
+- 80mm Xprinter XP-Q807K thermal POS Guardian Receipt with QR verification & pure-PHP PDF (`/verify/receipt/{receiptNo}`).
