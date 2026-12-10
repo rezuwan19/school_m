@@ -68,7 +68,7 @@
   <div class="row" style="align-items:end">
     <div style="flex:2.5">
       <label for="staff-search">Search Teachers &amp; Staff (Name / ID / Employee No. / Phone / Designation)</label>
-      <input id="staff-search" name="q" value="{{ $q ?? '' }}" placeholder="e.g. Alamgir, T0000018, EMP-01, or 017..." style="width:100%">
+      <input id="staff-search" name="q" value="{{ $q ?? '' }}" placeholder="e.g. Alamgir, T0000018, EMP-01, or 017..." style="width:100%" oninput="const q=this.value.toLowerCase();document.querySelectorAll('#staffDirectoryTable tbody tr').forEach(tr=>{tr.style.display=tr.textContent.toLowerCase().includes(q)?'':'none';});">
     </div>
     <div class="fit" style="display:flex;gap:.4rem">
       <button type="submit">Search</button>
@@ -92,7 +92,7 @@
 
 <div class="card">
   <div class="table-wrap">
-    <table>
+    <table id="staffDirectoryTable">
       <thead><tr><th>ID</th><th>Name</th><th>Role, Specialist &amp; Class Assignments</th><th>Employee no.</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>
       @forelse ($teachers as $t)

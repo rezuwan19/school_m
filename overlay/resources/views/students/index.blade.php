@@ -23,7 +23,7 @@
   <div class="row">
     <div style="flex:2.4">
       <label for="student-search">Search (Name / ID / Admission No. / Birth Cert. / Phone)</label>
-      <input id="student-search" name="q" value="{{ $filters['q'] ?? $q }}" placeholder="e.g. Rahim, S0000123, ADM-2026-01, or Birth Cert No." style="width:100%">
+      <input id="student-search" name="q" value="{{ $filters['q'] ?? $q }}" placeholder="e.g. Rahim, S0000123, ADM-2026-01, or Birth Cert No." style="width:100%" oninput="const q=this.value.toLowerCase();document.querySelectorAll('.students-list-table tbody tr').forEach(tr=>{tr.style.display=tr.textContent.toLowerCase().includes(q)?'':'none';});">
     </div>
     <div>
       <label for="flt-year">Academic Year</label>
@@ -101,7 +101,7 @@
 
 <div class="card">
   <div class="table-wrap">
-    <table>
+    <table class="students-list-table">
       <thead>
         <tr>
           <th>ID</th>

@@ -40,9 +40,12 @@
 </div>
 
 <div class="card">
-  <h2>Payments</h2>
+  <div class="card-header">
+    <h2>Payments &amp; Money Receipts</h2>
+    <input type="search" id="receiptQuickFilter" placeholder="Quick filter by Receipt No, Student, UID, TrxID..." style="max-width:300px;width:100%" oninput="const q=this.value.toLowerCase();document.querySelectorAll('#collectionPaymentsTable tbody tr').forEach(tr=>{tr.style.display=tr.textContent.toLowerCase().includes(q)?'':'none';});">
+  </div>
   <div class="table-wrap">
-    <table>
+    <table id="collectionPaymentsTable">
       <thead><tr><th>Receipt</th><th>Date / time</th><th>Student</th><th>Invoice</th><th>Method</th><th>Account / TrxID</th><th>Received by</th><th class="num">Taka</th><th class="noprint"></th></tr></thead>
       <tbody>
       @forelse ($rep['payments'] as $p)

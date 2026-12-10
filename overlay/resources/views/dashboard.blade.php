@@ -45,12 +45,15 @@
     <div>
       <label for="dash-univ-scope">Category</label>
       <select id="dash-univ-scope" name="scope" style="width:100%">
-        <option value="all">All (Teachers &amp; Students)</option>
+        <option value="all">All (Teachers, Students &amp; Receipts)</option>
         @if ($dashUser?->can('teachers.manage') || $dashIsLead)
           <option value="teachers">Teachers &amp; Staff</option>
         @endif
         @if ($dashUser?->can('students.view'))
           <option value="students">Students</option>
+        @endif
+        @if ($canSeeFees || $dashIsLead)
+          <option value="receipts">Money Receipts (Bills)</option>
         @endif
       </select>
     </div>
@@ -67,6 +70,7 @@
       <a class="btn sec sm" href="{{ route('fees.index') }}">Fees overview</a>
       <a class="btn sec sm" href="{{ route('fees.dues') }}">Dues list</a>
       <a class="btn sec sm" href="{{ route('fees.collection') }}">Collection report</a>
+      <a class="btn sec sm" href="{{ route('search.index', ['scope' => 'receipts']) }}">Money Receipts (Bills)</a>
     @endcan
     @if ($myStaffProfile && Route::has('attendance.mine'))
       <a class="btn sec sm" href="{{ route('attendance.mine') }}">My attendance</a>
