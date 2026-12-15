@@ -112,7 +112,11 @@ class AttendanceService
                     ], $inPayload));
                 }
                 $late = $d['status'] === 'late';
-                app(TelegramAlertService::class)->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_in', $d['status'], $time);
+                $tg = app(TelegramAlertService::class);
+                $tg->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_in', $d['status'], $time);
+                if ($parsed['type'] === 'teacher' && $p instanceof Teacher) {
+                    $tg->notifyPersonalTeacherAttendance($p, 'check_in', $d['status'], $time, $date);
+                }
 
                 return $this->ok($late ? 'warning' : 'success', ($late ? 'Late ' : 'Present ') . $time, $name, $p->uid, $detail, $time, $photoUrl);
             case 'check_out':
@@ -130,8 +134,13 @@ class AttendanceService
                     $outPayload['is_late'] = $restoredStatus === 'late';
                 }
 
-                // Track early leave against configured school closing time (end_time)
+                // Track early leave against configured school closing time (honoring weekly half-day closing time e.g. Saturday)
                 $endTimeStr = trim((string) Setting::get('attendance.end_time', '16:00'));
+                $halfDayWeekday = strtolower(trim((string) Setting::get('attendance.half_day_weekday', '')));
+                $halfDayEnd = trim((string) Setting::get('attendance.half_day_end_time', ''));
+                if ($halfDayWeekday !== '' && strtolower($now->format('D')) === $halfDayWeekday && preg_match('/^\d{2}:\d{2}$/', $halfDayEnd)) {
+                    $endTimeStr = $halfDayEnd;
+                }
                 if (preg_match('/^\d{2}:\d{2}$/', $endTimeStr)) {
                     $earlyThreshold = max(0, (int) Setting::get('attendance.early_leave_minutes', '15'));
                     $endAt = new DateTimeImmutable($date . ' ' . $endTimeStr . ':00', $now->getTimezone());
@@ -146,7 +155,11 @@ class AttendanceService
                 }
 
                 $rec->update($outPayload);
-                app(TelegramAlertService::class)->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_out', 'present', $time);
+                $tg = app(TelegramAlertService::class);
+                $tg->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_out', 'present', $time);
+                if ($parsed['type'] === 'teacher' && $p instanceof Teacher) {
+                    $tg->notifyPersonalTeacherAttendance($p, 'check_out', 'present', $time, $date);
+                }
 
                 return $this->ok('success', 'Check-out ' . $time, $name, $p->uid, $detail, $time, $photoUrl);
             case 'already_present':
@@ -262,7 +275,9 @@ class AttendanceService
             return;
         }
         $name = $t->user->name ?? $t->employee_no ?? $t->uid;
-        app(TelegramAlertService::class)->notifyAttendanceEvent('teacher', $name, $t->uid, $t->designation ?? 'Teacher', $action, 'present', $time);
+        $tg = app(TelegramAlertService::class);
+        $tg->notifyAttendanceEvent('teacher', $name, $t->uid, $t->designation ?? 'Teacher', $action, 'present', $time);
+        $tg->notifyPersonalTeacherAttendance($t, $action, 'present', $time);
     }
 
     /**

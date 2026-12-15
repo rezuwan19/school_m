@@ -113,6 +113,15 @@ class AttendanceRuleResolver
             Setting::get('attendance.end_time', '16:00'),
         ], '16:00');
 
+        // Apply configured weekly half-day closing time (e.g. Saturday half-day -> 13:00)
+        $isScheduledHalfDay = false;
+        $halfDayWeekday = strtolower(trim((string) Setting::get('attendance.half_day_weekday', '')));
+        $halfDayEndTime = trim((string) Setting::get('attendance.half_day_end_time', ''));
+        if ($halfDayWeekday !== '' && strtolower($dateObj->format('D')) === $halfDayWeekday && preg_match('/^\d{2}:\d{2}$/', $halfDayEndTime)) {
+            $endTime = $halfDayEndTime;
+            $isScheduledHalfDay = true;
+        }
+
         $lateAfterMinutes = max(0, (int) $this->firstNotNull([
             $teacherShift?->late_after_minutes,
             $defaultShift?->late_after_minutes,
@@ -189,6 +198,7 @@ class AttendanceRuleResolver
             'min_gap_seconds' => $minGapSeconds,
             'calculation_method' => $calculationMethod,
             'is_overnight' => $isOvernight,
+            'is_scheduled_half_day' => $isScheduledHalfDay,
             'shift_start_at' => $shiftStartAt,
             'shift_end_at' => $shiftEndAt,
             'late_cutoff_at' => $lateCutoffAt,

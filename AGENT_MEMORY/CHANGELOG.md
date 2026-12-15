@@ -1,5 +1,10 @@
 # Project Changelog
 
+## 2026-12-15
+- **Weekly Half-Day Closing Time (Saturday) & Personal Teacher Telegram Alerts:**
+  - Added configurable `attendance.half_day_weekday` (default `sat`) and `attendance.half_day_end_time` (default `13:00`) in `/settings`, honored by both `AttendanceRuleResolver` (biometric) and `AttendanceService` (barcode).
+  - Added migration `2026_12_15_000001_add_telegram_chat_id_to_teachers_table.php`, UI field on Teacher Create/Edit/Profile, and `TelegramAlertService::notifyPersonalTeacherAttendance()` so every teacher receives personal Check-In / Check-Out confirmations on their own Telegram.
+
 ## 2026-12-10
 - **`c417f97` — Teacher In Time (08:45 AM) & Bilingual Settings:**
   - Added separate `attendance.teacher_start_time` (`08:45 AM`) distinct from Class/Student `attendance.start_time` (`09:00 AM`) and Closing/Check-Out `attendance.end_time` (`04:00 PM`).

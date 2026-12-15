@@ -316,6 +316,17 @@
         <td>{{ $teacher->religion ?? '-' }} / <span class="num">{{ $teacher->blood_group ?? '-' }}</span></td>
       </tr>
       <tr>
+        <th>Telegram Chat ID</th>
+        <td colspan="3" class="num">
+          @if ($teacher->telegram_chat_id)
+            <span class="tag ok">{{ $teacher->telegram_chat_id }}</span>
+            <span class="mute" style="margin-left:.35rem;font-size:.8rem">Personal Check-In &amp; Check-Out alerts active</span>
+          @else
+            <span class="mute">Not set — <a href="{{ route('teachers.edit', $teacher->uid) }}">Add Chat ID</a> to enable personal IN/OUT Telegram alerts</span>
+          @endif
+        </td>
+      </tr>
+      <tr>
         <th>Present Address</th>
         <td colspan="3">{{ $teacher->formatAddress($teacher->present_address) ?: '-' }}</td>
       </tr>

@@ -248,4 +248,63 @@ class SearchAndTelegramVariationsTest extends TestCase
             ->assertSee('Monthly Attendance History')
             ->assertSee(today()->toDateString());
     }
+
+    public function test_saturday_half_day_closing_time_and_personal_teacher_telegram_notifications(): void
+    {
+        Http::fake([
+            'https://api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 99]], 200),
+        ]);
+
+        Setting::put('telegram.bot_token', 'fake-bot-token');
+        Setting::put('telegram.principal_chat_id', '');
+        Setting::put('attendance.teacher_start_time', '08:45');
+        Setting::put('attendance.late_after_minutes', '0');
+        Setting::put('attendance.end_time', '16:00');
+        Setting::put('attendance.early_leave_minutes', '15');
+        Setting::put('attendance.half_day_weekday', 'sat');
+        Setting::put('attendance.half_day_end_time', '13:00');
+        Setting::put('attendance.checkout_min_minutes', '20');
+
+        $reg = new PersonRegistry();
+        [$tUser, $teacher] = $reg->hireTeacher(
+            ['name' => 'Alamgir Teacher', 'email' => 'alamgir.tg@school.test', 'password' => 'Secret123!'],
+            ['employee_no' => 'EMP-TG-01', 'designation' => 'Assistant Teacher', 'telegram_chat_id' => '998877665']
+        );
+
+        $svc = app(\App\Services\Attendance\AttendanceService::class);
+        $tz = new \DateTimeZone('Asia/Dhaka');
+
+        // Saturday 2026-12-12: IN at 08:40 (Present), OUT at 13:05 (NOT early leave on Saturday half-day!)
+        $svc->scan($teacher->uid, null, new \DateTimeImmutable('2026-12-12 08:40:00', $tz));
+        $svc->scan($teacher->uid, null, new \DateTimeImmutable('2026-12-12 13:05:00', $tz));
+
+        $satAtt = \App\Models\Attendance::query()
+            ->where('person_type', 'teacher')
+            ->where('person_id', $teacher->id)
+            ->whereDate('attendance_date', '2026-12-12')
+            ->firstOrFail();
+
+        $this->assertSame('present', $satAtt->status);
+        $this->assertFalse($satAtt->is_early_leave);
+        $this->assertSame(0, $satAtt->early_leave_minutes);
+
+        // Personal Telegram Check-In and Check-Out messages both sent to teacher's own chat ID
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($req) => ($req['chat_id'] ?? '') === '998877665' && str_contains((string) ($req['text'] ?? ''), 'Check-In Confirmed'));
+        Http::assertSent(fn ($req) => ($req['chat_id'] ?? '') === '998877665' && str_contains((string) ($req['text'] ?? ''), 'Check-Out Confirmed'));
+
+        // Sunday 2026-12-13 (regular 16:00 day): OUT at 13:05 MUST trigger early leave!
+        $svc->scan($teacher->uid, null, new \DateTimeImmutable('2026-12-13 08:50:00', $tz)); // Late after 08:45
+        $svc->scan($teacher->uid, null, new \DateTimeImmutable('2026-12-13 13:05:00', $tz));
+
+        $sunAtt = \App\Models\Attendance::query()
+            ->where('person_type', 'teacher')
+            ->where('person_id', $teacher->id)
+            ->whereDate('attendance_date', '2026-12-13')
+            ->firstOrFail();
+
+        $this->assertSame('late', $sunAtt->status);
+        $this->assertTrue($sunAtt->is_early_leave);
+        $this->assertGreaterThan(100, $sunAtt->early_leave_minutes);
+    }
 }

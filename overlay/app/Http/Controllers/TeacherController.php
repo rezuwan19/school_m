@@ -716,6 +716,7 @@ class TeacherController extends Controller
             'employee_no' => ['required', 'string', 'max:30', Rule::unique('teachers', 'employee_no')->ignore($existing?->id)],
             'designation' => ['nullable', 'string', 'max:100'],
             'phone' => ['nullable', 'string', 'max:20'],
+            'telegram_chat_id' => ['nullable', 'string', 'max:64'],
             'joined_on' => ['nullable', 'date'],
             'role' => ['nullable', Rule::in($roleSvc->allowedStaffRoleKeys())],
             'primary_subject_id' => ['nullable', 'exists:subjects,id'],
@@ -774,7 +775,7 @@ class TeacherController extends Controller
     private function extractTeacherAttributes(Request $r, array $v): array
     {
         $fields = [
-            'employee_no', 'designation', 'phone', 'joined_on', 'name_bn',
+            'employee_no', 'designation', 'phone', 'telegram_chat_id', 'joined_on', 'name_bn',
             'nid_no', 'birth_certificate_no', 'date_of_birth', 'gender',
             'religion', 'blood_group', 'father_name', 'mother_name',
             'marital_status', 'qualification', 'primary_subject_id', 'specialist_note',

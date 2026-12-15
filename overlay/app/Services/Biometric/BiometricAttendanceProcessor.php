@@ -107,7 +107,7 @@ class BiometricAttendanceProcessor
                 $earlyLeaveMinutes = max(1, (int) floor($earlySeconds / 60));
             }
 
-            if ($rule['half_day_minutes'] > 0 && $workedMinutes < $rule['half_day_minutes']) {
+            if (empty($rule['is_scheduled_half_day']) && $rule['half_day_minutes'] > 0 && $workedMinutes < $rule['half_day_minutes']) {
                 $isHalfDay = true;
             }
         }

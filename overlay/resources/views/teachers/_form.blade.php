@@ -86,6 +86,10 @@
         <input id="t_phone" name="phone" value="{{ $val('phone') }}" placeholder="01XXXXXXXXX" style="width:100%">
       </div>
       <div>
+        <label for="t_telegram_chat_id">Telegram Chat ID (ব্যক্তিগত ইন/আউট মেসেজ)</label>
+        <input id="t_telegram_chat_id" name="telegram_chat_id" value="{{ $val('telegram_chat_id') }}" placeholder="e.g. 123456789 (optional)" style="width:100%">
+      </div>
+      <div>
         <label for="t_joined">Joined On</label>
         <input id="t_joined" type="date" name="joined_on" value="{{ $val('joined_on') }}" style="width:100%">
       </div>

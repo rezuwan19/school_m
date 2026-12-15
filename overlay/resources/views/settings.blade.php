@@ -100,11 +100,22 @@
             <option value="{{ $fmtKey }}" @selected($values[$key] === $fmtKey)>{{ $fmtLabel }}</option>
           @endforeach
         </select>
-      @elseif (in_array($key, ['attendance.start_time', 'attendance.teacher_start_time', 'attendance.end_time', 'attendance.checkout_after', 'attendance.absent_cutoff_time'], true))
+      @elseif (in_array($key, ['attendance.start_time', 'attendance.teacher_start_time', 'attendance.end_time', 'attendance.half_day_end_time', 'attendance.checkout_after', 'attendance.absent_cutoff_time'], true))
         <div style="display:flex;align-items:center;gap:.65rem;flex-wrap:wrap" @if ($key === 'attendance.absent_cutoff_time') id="biometric-settings" @endif>
           <input id="setting_{{ $inputName }}" type="time" name="{{ $inputName }}" value="{{ $values[$key] }}" style="max-width:220px">
           <span class="tag num">Active: {{ \App\Support\SchoolTime::fmt($values[$key]) }}</span>
         </div>
+      @elseif ($key === 'attendance.half_day_weekday')
+        <select id="setting_{{ $inputName }}" name="{{ $inputName }}" style="width:100%;max-width:340px">
+          <option value="" @selected(($values[$key] ?? '') === '')>None / অর্ধদিবস নেই</option>
+          <option value="sat" @selected(($values[$key] ?? 'sat') === 'sat')>Saturday / শনিবার</option>
+          <option value="sun" @selected(($values[$key] ?? '') === 'sun')>Sunday / রবিবার</option>
+          <option value="mon" @selected(($values[$key] ?? '') === 'mon')>Monday / সোমবার</option>
+          <option value="tue" @selected(($values[$key] ?? '') === 'tue')>Tuesday / মঙ্গলবার</option>
+          <option value="wed" @selected(($values[$key] ?? '') === 'wed')>Wednesday / বুধবার</option>
+          <option value="thu" @selected(($values[$key] ?? '') === 'thu')>Thursday / বৃহস্পতিবার</option>
+          <option value="fri" @selected(($values[$key] ?? '') === 'fri')>Friday / শুক্রবার</option>
+        </select>
       @elseif ($key === 'attendance.calculation_method')
         <select id="setting_{{ $inputName }}" name="{{ $inputName }}" style="width:100%">
           <option value="punch_state_first_in_last_out" @selected($values[$key] === 'punch_state_first_in_last_out')>Punch State + First-In / Last-Out (Recommended)</option>

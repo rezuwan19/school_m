@@ -10,6 +10,8 @@ use App\Models\BiometricUserMapping;
 use App\Models\Teacher;
 use App\Services\Biometric\BiometricAttendanceProcessor;
 use App\Services\Biometric\ZktecoPayloadParser;
+use App\Services\Telegram\TelegramAlertService;
+use App\Support\SchoolTime;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -166,7 +168,8 @@ class ZktecoAdmsController extends Controller
         // Real-time attendance processing hook for mapped punches (never blocks device ACK)
         if ($affectedTeacherDates !== []) {
             $teacherIds = array_values(array_unique(array_column($affectedTeacherDates, 'teacher_id')));
-            $teachers = Teacher::query()->with('attendanceShift')->whereIn('id', $teacherIds)->get()->keyBy('id');
+            $teachers = Teacher::query()->with(['attendanceShift', 'user'])->whereIn('id', $teacherIds)->get()->keyBy('id');
+            $telegram = app(TelegramAlertService::class);
 
             foreach ($affectedTeacherDates as $pair) {
                 $teacher = $teachers->get($pair['teacher_id']);
@@ -175,7 +178,20 @@ class ZktecoAdmsController extends Controller
                 }
 
                 try {
-                    $this->processor->processTeacherDate($teacher, $pair['date']);
+                    $att = $this->processor->processTeacherDate($teacher, $pair['date']);
+                    if ($att && ! empty($teacher->telegram_chat_id)) {
+                        $action = $att->check_out_at ? 'check_out' : 'check_in';
+                        $stamp = $att->check_out_at ?? $att->check_in_at;
+                        if ($stamp) {
+                            $telegram->notifyPersonalTeacherAttendance(
+                                $teacher,
+                                $action,
+                                (string) $att->status,
+                                SchoolTime::fmt($stamp),
+                                $pair['date']
+                            );
+                        }
+                    }
                 } catch (\Throwable $e) {
                     Log::warning('Biometric real-time processing failed', [
                         'teacher_id' => $teacher->id,

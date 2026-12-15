@@ -5,6 +5,7 @@
   - `attendance.teacher_start_time` = **`08:45`** (Teachers arriving at/before `08:45 AM` = `Present`, after `08:45 AM` + grace = `Late`).
   - `attendance.start_time` = **`09:00`** (Student/Class start time).
   - `attendance.end_time` = **`16:00`** (`04:00 PM` school closing & check-out time; leaving before `end_time - early_leave_minutes` sets `is_early_leave = true` + `early_leave_minutes`).
+  - `attendance.half_day_weekday` = **`sat`** & `attendance.half_day_end_time` = **`13:00`** (configurable weekly half-day closing time for Saturday; leaving at/after `01:00 PM` on Saturday is on-time, not Early Leave).
   - `attendance.late_after_minutes` = **`0`** (live on Termux; configurable from `/settings`).
 - **20-Minute Check-Out Cooldown & First-In / Last-Out:**
   - `attendance.checkout_min_minutes` = **`20`** (configurable in `/settings`).
@@ -49,6 +50,7 @@
 ## 5. Telegram Alert Variations
 - **Real-Time Alerts (`telegram.realtime_scope`):** `both` | `teacher` | `student` | `none`.
 - **Daily Summary (`telegram.summary_scope`):** `both` | `teacher` | `student` (plus on-demand preview & send scope selector on `/alerts`).
+- **Personal Teacher Attendance Alerts (`teachers.telegram_chat_id`):** Each teacher can have their own Telegram Chat ID set on their profile; whenever they check in or check out (barcode, manual, or ZKTeco biometric), they receive a personal confirmation message directly on their Telegram.
 
 ## 6. System Backup & Restore Center (`/admin/backups`)
 - **Single Complete Full ZIP (`database.sql` + `files/private` + `files/public` + `manifest.json` with SHA-256).**

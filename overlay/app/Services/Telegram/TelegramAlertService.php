@@ -165,6 +165,45 @@ class TelegramAlertService
     }
 
     /**
+     * Personal real-time Check-In / Check-Out confirmation sent directly to a teacher's own Telegram Chat ID.
+     */
+    public function notifyPersonalTeacherAttendance(
+        Teacher $teacher,
+        string $action,
+        string $status,
+        string $time,
+        ?string $date = null
+    ): void {
+        $chatId = trim((string) ($teacher->telegram_chat_id ?? ''));
+        if ($this->botToken() === '' || $chatId === '') {
+            return;
+        }
+
+        $school = $this->esc(Setting::get('school.name', 'School'));
+        $name = $this->esc($teacher->user?->name ?? $teacher->employee_no ?? $teacher->uid);
+        $uid = $this->esc((string) $teacher->uid);
+        $dateStr = $this->esc($date ?: today()->toDateString());
+        $safeTime = $this->esc($time);
+
+        if ($action === 'check_out') {
+            $msg = "👋 <b>Check-Out Confirmed</b> ({$school})\n"
+                . "<b>Teacher:</b> {$name} (<code>{$uid}</code>)\n"
+                . "<b>Date:</b> {$dateStr}\n"
+                . "<b>Check-Out Time:</b> {$safeTime}";
+        } else {
+            $statusLabel = $status === 'late' ? 'Late' : 'Present';
+            $emoji = $status === 'late' ? '⏰' : '✅';
+            $msg = "{$emoji} <b>Check-In Confirmed</b> ({$school})\n"
+                . "<b>Teacher:</b> {$name} (<code>{$uid}</code>)\n"
+                . "<b>Date:</b> {$dateStr}\n"
+                . "<b>Check-In Time:</b> {$safeTime}\n"
+                . "<b>Status:</b> {$statusLabel}";
+        }
+
+        $this->sendMessage($chatId, $msg);
+    }
+
+    /**
      * Publish a school notice to the configured Telegram Notice Group.
      *
      * @return array{sent: int, failed: int, errors: list<string>}

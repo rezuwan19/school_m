@@ -23,6 +23,8 @@ class SettingsController extends Controller
         'attendance.start_time' => ['Class / Student Start Time / ক্লাস শুরুর সময় (শিক্ষার্থী)', '09:00', 'শিক্ষার্থীদের ক্লাস শুরুর সময় — এর পরে এলে Late হবে (default 09:00 AM)'],
         'attendance.teacher_start_time' => ['Teacher In Time / শিক্ষকদের আসার সময়', '08:45', 'শিক্ষকদের স্কুলে প্রবেশের নির্ধারিত সময় — এর আগে এলে Present, পরে এলে Late (default 08:45 AM)'],
         'attendance.end_time' => ['School Closing & Check-Out Time / স্কুল ছুটি ও চেক-আউট সময়', '16:00', 'ছুটির নির্ধারিত সময় (বিকাল ৪:০০ টা) — এর আগে বের হলে Early Leave দেখাবে'],
+        'attendance.half_day_weekday' => ['Weekly Half-Day Weekday / সাপ্তাহিক অর্ধদিবস ছুটির দিন', 'sat', 'সপ্তাহের যে দিনে অর্ধদিবস ক্লাস হয় (যেমন শনিবার / Saturday; বন্ধ রাখতে None দিন)'],
+        'attendance.half_day_end_time' => ['Half-Day Closing Time / অর্ধদিবস ছুটির সময়', '13:00', 'অর্ধদিবস ক্লাসের দিন (যেমন শনিবার) যে সময়ে স্কুল ছুটি ও চেক-আউট হবে (যেমন 01:00 PM)'],
         'attendance.late_after_minutes' => ['Late Grace Minutes / দেরি ছাড় (মিনিট)', '0', 'নির্ধারিত সময়ের পর কত মিনিট পর্যন্ত Present ধরা হবে (0 দিলে 08:45-এর পরেই Late হবে)'],
         'attendance.checkout_min_minutes' => ['Check-Out Cooldown (Minutes) / চেক-আউট অপেক্ষার সময় (মিনিট)', '20', 'ইন করার পর এই কয় মিনিটের মধ্যে আবার স্ক্যান করলে "Already present" দেখাবে; এর পরে যেকোনো স্ক্যান OUT হিসেবে গণ্য হবে (শেষ স্ক্যানটিই OUT)'],
         'attendance.checkout_after' => ['Legacy Check-Out Time / পুরোনো চেক-আউট সময় (শুধু cooldown = 0 হলে)', '12:00', 'cooldown > 0 থাকলে এটি প্রয়োজন নেই; জরুরি ছুটিতে যেকোনো সময় OUT করা যাবে'],
@@ -133,7 +135,7 @@ class SettingsController extends Controller
 
     public function update(Request $r)
     {
-        foreach (['attendance_start_time', 'attendance_teacher_start_time', 'attendance_end_time', 'attendance_checkout_after', 'attendance_absent_cutoff_time'] as $timeKey) {
+        foreach (['attendance_start_time', 'attendance_teacher_start_time', 'attendance_end_time', 'attendance_half_day_end_time', 'attendance_checkout_after', 'attendance_absent_cutoff_time'] as $timeKey) {
             if ($r->filled($timeKey)) {
                 $parsed = SchoolTime::to24h((string) $r->input($timeKey));
                 if ($parsed !== null) {
@@ -150,6 +152,8 @@ class SettingsController extends Controller
             'attendance_start_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
             'attendance_teacher_start_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
             'attendance_end_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'attendance_half_day_weekday' => ['nullable', Rule::in(['', 'sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'])],
+            'attendance_half_day_end_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
             'attendance_checkout_min_minutes' => 'nullable|integer|min:0|max:480',
             'attendance_checkout_after' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
             'attendance_early_leave_minutes' => 'nullable|integer|min:0|max:240',
