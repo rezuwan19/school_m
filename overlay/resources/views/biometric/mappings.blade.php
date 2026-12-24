@@ -37,7 +37,7 @@
               <td><span class="uid">{{ $up->serial_number }}</span></td>
               <td><strong>{{ $up->device_user_id }}</strong></td>
               <td class="num">{{ $up->punch_count }}</td>
-              <td class="num" style="font-size:.8rem">{{ $up->first_seen }} &rarr; {{ $up->last_seen }}</td>
+              <td class="num" style="font-size:.8rem">{{ \App\Support\SchoolTime::fmtDateTime($up->first_seen, true) }} &rarr; {{ \App\Support\SchoolTime::fmtDateTime($up->last_seen, true) }}</td>
               <td>
                 <form method="post" action="{{ route('admin.biometric.mappings.store') }}" class="row" style="gap:.35rem;margin:0;align-items:center">
                   @csrf

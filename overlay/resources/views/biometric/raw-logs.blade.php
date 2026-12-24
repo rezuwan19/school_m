@@ -115,7 +115,7 @@
       <tbody>
         @forelse ($logs as $log)
           <tr>
-            <td class="num" style="font-size:.82rem">{{ $log->punched_at?->format('Y-m-d H:i:s') }}</td>
+            <td class="num" style="font-size:.82rem">{{ \App\Support\SchoolTime::fmtDateTime($log->punched_at, true) }}</td>
             <td style="font-size:.82rem">{{ $log->device->name ?? $log->serial_number }}</td>
             <td><span class="uid">{{ $log->device_user_id }}</span></td>
             <td>

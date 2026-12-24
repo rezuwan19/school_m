@@ -113,7 +113,7 @@ class AttendanceService
                 }
                 $late = $d['status'] === 'late';
                 $tg = app(TelegramAlertService::class);
-                $tg->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_in', $d['status'], $time);
+                $tg->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_in', $d['status'], $time, $date);
                 if ($parsed['type'] === 'teacher' && $p instanceof Teacher) {
                     $tg->notifyPersonalTeacherAttendance($p, 'check_in', $d['status'], $time, $date);
                 }
@@ -156,7 +156,7 @@ class AttendanceService
 
                 $rec->update($outPayload);
                 $tg = app(TelegramAlertService::class);
-                $tg->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_out', 'present', $time);
+                $tg->notifyAttendanceEvent($parsed['type'], $name, $p->uid, $detail, 'check_out', 'present', $time, $date);
                 if ($parsed['type'] === 'teacher' && $p instanceof Teacher) {
                     $tg->notifyPersonalTeacherAttendance($p, 'check_out', 'present', $time, $date);
                 }

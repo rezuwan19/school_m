@@ -1,6 +1,9 @@
 # Project Changelog
 
 ## 2026-12-24
+- **Telegram Date & 12h Time + Biometric 12-Hour Display:**
+  - Added `SchoolTime::fmtDateTime()` (`d M Y, h:i(:s) A` in 12h mode) and updated all Telegram notifications (`TelegramAlertService`: real-time attendance, personal teacher IN/OUT, daily summary, notices, test alerts) to always include both **Date** and **12-hour Time**.
+  - Updated all Biometric Admin UI tables (`raw-logs.blade.php`, `devices.blade.php`, `mappings.blade.php`, `shifts.blade.php`) from 24-hour (`H:i:s`) to 12-hour AM/PM format via `SchoolTime::fmtDateTime()` / `SchoolTime::fmt()`.
 - **Daily & Monthly Attendance PDF Print Center (`/attendance/print`) & Computer Operator Delegation:**
   - Added pure-PHP multi-page A4 PDF generator (`App\Support\AttendanceReportPdf`) and `AttendancePrintController` for Daily & Monthly Teacher/Staff and Student attendance reports (inline print + direct download + individual teacher date-by-date monthly PDF).
   - Added Spatie permission `attendance.print` (migration `2026_12_24_000001_seed_attendance_print_permission.php` + `CoreAccessSeeder`), granted by default to `super_admin`, `principal`, and `head_teacher`.

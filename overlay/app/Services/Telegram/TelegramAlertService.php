@@ -120,7 +120,8 @@ class TelegramAlertService
         ?string $detail,
         string $action,
         string $status,
-        string $time
+        string $time,
+        ?string $date = null
     ): void {
         $chatIds = $this->principalChatIds();
         if ($this->botToken() === '' || $chatIds === '') {
@@ -142,6 +143,8 @@ class TelegramAlertService
         $safeName = $this->esc($name);
         $safeUid = $this->esc($uid);
         $safeDetail = $detail ? $this->esc($detail) : '-';
+        $dateLabel = $this->esc($this->formatDateLabel($date));
+        $safeTime = $this->esc(SchoolTime::fmt($time));
 
         if ($personType === 'teacher') {
             $heading = $action === 'check_out' ? '🏫 Teacher Check-Out' : '👨‍🏫 Teacher Sign-In Alert';
@@ -150,7 +153,8 @@ class TelegramAlertService
                 . "<b>Teacher:</b> {$safeName} (<code>{$safeUid}</code>)\n"
                 . "<b>Role:</b> {$safeDetail}\n"
                 . "<b>Status:</b> {$statusLabel}\n"
-                . "<b>Time:</b> {$time}";
+                . "<b>Date:</b> {$dateLabel}\n"
+                . "<b>Time:</b> {$safeTime}";
         } else {
             $heading = $action === 'check_out' ? '🎒 Student Check-Out' : '🎓 Student Attendance Alert';
             $statusLabel = $action === 'check_out' ? 'Checked Out' : ($status === 'late' ? 'Late' : 'Present');
@@ -158,7 +162,8 @@ class TelegramAlertService
                 . "<b>Student:</b> {$safeName} (<code>{$safeUid}</code>)\n"
                 . "<b>Class:</b> {$safeDetail}\n"
                 . "<b>Status:</b> {$statusLabel}\n"
-                . "<b>Time:</b> {$time}";
+                . "<b>Date:</b> {$dateLabel}\n"
+                . "<b>Time:</b> {$safeTime}";
         }
 
         $this->sendMessage($chatIds, $msg);
@@ -182,8 +187,8 @@ class TelegramAlertService
         $school = $this->esc(Setting::get('school.name', 'School'));
         $name = $this->esc($teacher->user?->name ?? $teacher->employee_no ?? $teacher->uid);
         $uid = $this->esc((string) $teacher->uid);
-        $dateStr = $this->esc($date ?: today()->toDateString());
-        $safeTime = $this->esc($time);
+        $dateStr = $this->esc($this->formatDateLabel($date));
+        $safeTime = $this->esc(SchoolTime::fmt($time));
 
         if ($action === 'check_out') {
             $msg = "👋 <b>Check-Out Confirmed</b> ({$school})\n"
@@ -212,12 +217,13 @@ class TelegramAlertService
     {
         $school = $this->esc(Setting::get('school.name', 'School'));
         $title = $this->esc($notice->title);
-        $date = $notice->published_on ? $notice->published_on->toDateString() : today()->toDateString();
+        $date = $this->esc($this->formatDateLabel($notice->published_on?->toDateString()));
+        $time = $this->esc(SchoolTime::fmt(now()));
         $body = $this->esc($notice->body);
 
         $msg = "📢 <b>{$school} — Notice</b>\n"
             . "<b>{$title}</b>\n"
-            . "<i>Date: {$date}</i>\n\n"
+            . "<i>Date &amp; Time: {$date}, {$time}</i>\n\n"
             . $body;
 
         return $this->sendMessage($this->noticeChatIds(), $msg);
@@ -345,7 +351,8 @@ class TelegramAlertService
         $lines = [];
         $lines[] = "📊 <b>" . $this->esc($school) . " — Daily Attendance Report</b>";
         $lines[] = "<b>Scope:</b> " . $this->esc($scopeLabel);
-        $lines[] = "<b>Date:</b> {$date}";
+        $lines[] = "<b>Date:</b> " . $this->esc($this->formatDateLabel($date)) . " (" . $date . ")";
+        $lines[] = "<b>Report Time:</b> " . $this->esc(SchoolTime::fmt(now()));
         if ($holiday) {
             $lines[] = "🏖 <b>Holiday:</b> " . $this->esc($holiday['title']);
         }
@@ -443,8 +450,21 @@ class TelegramAlertService
 
         return $this->sendMessage(
             $chatIds,
-            "✅ <b>{$school}</b> — Telegram test successful for <b>{$label}</b> (" . now()->format('Y-m-d') . ' ' . SchoolTime::fmt(now()) . ")."
+            "✅ <b>{$school}</b> — Telegram test successful for <b>{$label}</b> (" . SchoolTime::fmtDateTime(now()) . ")."
         );
+    }
+
+    private function formatDateLabel(?string $date = null): string
+    {
+        try {
+            $dt = $date
+                ? \Carbon\CarbonImmutable::parse($date, SchoolTime::timezone())
+                : now()->setTimezone(SchoolTime::timezone());
+
+            return $dt->format('d M Y (D)');
+        } catch (\Throwable) {
+            return $date ?: today()->toDateString();
+        }
     }
 
     private function esc(string $value): string

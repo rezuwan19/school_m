@@ -92,11 +92,11 @@
               @if ($s->is_default)<span class="tag ok" style="margin-left:.25rem">Default</span>@endif
               @if (! $s->is_active)<span class="tag bad" style="margin-left:.25rem">Inactive</span>@endif
             </td>
-            <td class="num">{{ $s->start_time }} &rarr; {{ $s->end_time }}</td>
+            <td class="num">{{ \App\Support\SchoolTime::fmt($s->start_time) }} &rarr; {{ \App\Support\SchoolTime::fmt($s->end_time) }}</td>
             <td style="font-size:.82rem">
               Late: <strong>{{ $s->late_after_minutes !== null ? $s->late_after_minutes . 'm' : 'Inherits' }}</strong> &middot;
               Early: <strong>{{ $s->early_leave_threshold_minutes !== null ? $s->early_leave_threshold_minutes . 'm' : 'Inherits' }}</strong> &middot;
-              Cutoff: <strong>{{ $s->absent_cutoff_time ?? 'Inherits' }}</strong> &middot;
+              Cutoff: <strong>{{ $s->absent_cutoff_time ? \App\Support\SchoolTime::fmt($s->absent_cutoff_time) : 'Inherits' }}</strong> &middot;
               Min Punches: <strong>{{ $s->min_punches ?? 'Inherits' }}</strong> &middot;
               Half-Day: <strong>{{ $s->half_day_minutes !== null ? $s->half_day_minutes . 'm' : 'Inherits' }}</strong> &middot;
               Method: <strong>{{ $s->calculation_method ?? 'Inherits' }}</strong>
@@ -143,7 +143,7 @@
         <select id="assign_shift" name="attendance_shift_id" style="width:100%">
           <option value="">Use Default School Shift / Global Settings</option>
           @foreach ($shifts as $s)
-            <option value="{{ $s->id }}">{{ $s->name }} ({{ $s->start_time }} - {{ $s->end_time }})</option>
+            <option value="{{ $s->id }}">{{ $s->name }} ({{ \App\Support\SchoolTime::fmt($s->start_time) }} - {{ \App\Support\SchoolTime::fmt($s->end_time) }})</option>
           @endforeach
         </select>
       </div>

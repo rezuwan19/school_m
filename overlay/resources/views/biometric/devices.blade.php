@@ -111,7 +111,7 @@
             <td><span class="uid">{{ $dev->serial_number }}</span></td>
             <td><span class="tag {{ $connTag }}">{{ ucfirst($conn) }}</span></td>
             <td class="num" style="font-size:.82rem">
-              {{ $dev->last_seen_at ? $dev->last_seen_at->format('Y-m-d H:i:s') : 'Never' }}
+              {{ $dev->last_seen_at ? \App\Support\SchoolTime::fmtDateTime($dev->last_seen_at, true) : 'Never' }}
               @if ($dev->ip_address)<div class="mute">{{ $dev->ip_address }}</div>@endif
             </td>
             <td>
@@ -196,7 +196,7 @@
       <tbody>
         @forelse ($logs as $log)
           <tr>
-            <td class="num" style="font-size:.8rem">{{ $log->created_at?->format('Y-m-d H:i:s') }}</td>
+            <td class="num" style="font-size:.8rem">{{ \App\Support\SchoolTime::fmtDateTime($log->created_at, true) }}</td>
             <td><span class="uid">{{ $log->serial_number }}</span></td>
             <td class="num" style="font-size:.8rem">{{ $log->method }} {{ $log->endpoint }}</td>
             <td><span class="tag {{ $log->http_status === 200 ? 'ok' : 'bad' }}">{{ $log->http_status }}</span></td>

@@ -74,6 +74,31 @@ class SchoolTime
     }
 
     /**
+     * Format a full Date + Time value in the school timezone (default 12h: "24 Dec 2026, 05:10 PM").
+     */
+    public static function fmtDateTime(DateTimeInterface|string|null $value, bool $withSeconds = false, string $fallback = '-'): string
+    {
+        if ($value === null || $value === '' || $value === '-') {
+            return $fallback;
+        }
+
+        $timePart = self::is12Hour()
+            ? ($withSeconds ? 'h:i:s A' : 'h:i A')
+            : ($withSeconds ? 'H:i:s' : 'H:i');
+        $pattern = 'd M Y, ' . $timePart;
+
+        try {
+            if ($value instanceof DateTimeInterface) {
+                return CarbonImmutable::instance($value)->setTimezone(self::timezone())->format($pattern);
+            }
+
+            return CarbonImmutable::parse(trim($value), self::timezone())->format($pattern);
+        } catch (\Throwable) {
+            return is_string($value) ? $value : $fallback;
+        }
+    }
+
+    /**
      * Normalize either 24h ("13:30") or 12h ("01:30 PM", "8:05 a.m.") input to canonical "HH:MM".
      */
     public static function to24h(?string $raw): ?string
