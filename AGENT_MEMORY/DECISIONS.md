@@ -59,3 +59,8 @@
 
 ## 7. Settings UX
 - All Settings labels and descriptions in `/settings` are **Bilingual (English + বাংলা)** for clear admin usability.
+
+## 8. Attendance PDF Print Center (`attendance.print`)
+- Daily and Monthly Attendance PDF exports (`/attendance/print`, `/attendance/print/pdf`) use a pure-PHP multi-page A4 generator (`App\Support\AttendanceReportPdf`) supporting Teachers (daily, monthly summary, individual date-by-date monthly) and Students (daily & monthly, per-section or all sections).
+- Permission `attendance.print` is granted by default to `super_admin`, `principal`, and `head_teacher`.
+- `computer_operator` is a built-in general staff role with **NO** `attendance.print` access by default; Super Admin, Principal, or Headmaster can delegate or revoke it per user from `/teachers/{uid}` (or per role from `/access`).

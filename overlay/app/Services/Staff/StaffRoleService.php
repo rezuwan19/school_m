@@ -27,6 +27,10 @@ class StaffRoleService
             'label' => 'Accountant',
             'subtitle' => 'Fee structures, invoicing, cash collection & reports',
         ],
+        'computer_operator' => [
+            'label' => 'Computer Operator',
+            'subtitle' => 'Office computer operator — attendance PDF print disabled by default unless delegated',
+        ],
     ];
 
     public function ensureDefaultStaffRoles(): void

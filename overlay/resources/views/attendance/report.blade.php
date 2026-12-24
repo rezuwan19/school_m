@@ -7,9 +7,20 @@
     <h1>Attendance report</h1>
     <p class="page-head-sub">Daily student and staff attendance logs by section.</p>
   </div>
-  @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']))
-    <a class="btn sec" href="{{ route('attendance.visual', ['date' => $date]) }}">Visual attendance</a>
-  @endif
+  <div class="page-actions">
+    @can('attendance.print')
+      <a class="btn" href="{{ route('attendance.print.index') }}">Print PDF Center</a>
+      @if ($section)
+        <a class="btn sec" target="_blank" href="{{ route('attendance.print.pdf', ['type' => 'student', 'period' => 'daily', 'date' => $date, 'section_id' => $section->id]) }}">Print Student PDF</a>
+      @endif
+      @if ($teachers->isNotEmpty())
+        <a class="btn sec" target="_blank" href="{{ route('attendance.print.pdf', ['type' => 'teacher', 'period' => 'daily', 'date' => $date]) }}">Print Teacher PDF</a>
+      @endif
+    @endcan
+    @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']))
+      <a class="btn sec" href="{{ route('attendance.visual', ['date' => $date]) }}">Visual attendance</a>
+    @endif
+  </div>
 </div>
 
 @if (! empty($holiday))

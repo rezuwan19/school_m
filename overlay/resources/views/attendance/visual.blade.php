@@ -13,6 +13,9 @@
     </p>
   </div>
   <div class="page-actions">
+    @can('attendance.print')
+      <a class="btn sec" href="{{ route('attendance.print.index') }}">Print PDF</a>
+    @endcan
     @can('attendance.scan')
       <a class="btn" href="{{ route('attendance.kiosk') }}">Open Gate Barcode Scanner</a>
     @endcan

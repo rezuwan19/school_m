@@ -7,6 +7,10 @@
     <p class="page-head-sub">{{ $monthLabel }} &middot; Working days elapsed: <strong class="num">{{ $totalWorkingDays }}</strong>. Click any teacher to inspect date-by-date IN/OUT logs.</p>
   </div>
   <div class="page-actions">
+    @can('attendance.print')
+      <a class="btn" target="_blank" href="{{ route('attendance.print.pdf', ['type' => 'teacher', 'period' => 'monthly', 'month' => $month]) }}">Print Monthly PDF</a>
+      <a class="btn sec" href="{{ route('attendance.print.pdf', ['type' => 'teacher', 'period' => 'monthly', 'month' => $month, 'download' => 1]) }}">Download PDF</a>
+    @endcan
     <a class="btn sec" href="{{ route('attendance.report') }}">Daily Report</a>
     <a class="btn sec" href="{{ route('dashboard') }}">&larr; Dashboard</a>
   </div>

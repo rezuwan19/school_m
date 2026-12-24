@@ -44,6 +44,10 @@ class AccessController extends Controller
             'label' => 'Peon / Office Support',
             'subtitle' => 'General office & fourth-class support staff',
         ],
+        'computer_operator' => [
+            'label' => 'Computer Operator',
+            'subtitle' => 'Office computer operator — attendance PDF print disabled by default unless delegated',
+        ],
     ];
 
     /** @var array<string, array<string, string>> */
@@ -63,6 +67,7 @@ class AccessController extends Controller
             'scan.use' => 'Use ID card / barcode scanner',
             'attendance.scan' => 'Operate attendance kiosk scanner',
             'attendance.view' => 'View daily & class-wise attendance reports',
+            'attendance.print' => 'Print & download daily/monthly Teacher & Student attendance PDFs',
         ],
         'Fees & Billing' => [
             'fees.invoice' => 'Manage fee structure, dues & collection reports',

@@ -153,6 +153,19 @@
     </form>
   @endif
 
+  @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']) && $teacher->user && ! $teacher->user->hasAnyRole(['super_admin', 'principal', 'head_teacher']))
+    <div class="divider"></div>
+    <form method="post" action="{{ route('teachers.attendance_print_access', $teacher->uid) }}" class="row" style="align-items:center">@csrf
+      <div>
+        <label class="check-label">
+          <input type="checkbox" name="allow_attendance_print" value="1" @checked($teacher->user->hasDirectPermission('attendance.print'))>
+          <span><strong>Attendance PDF Print Access:</strong> Allow this staff member (e.g. Computer Operator) to print &amp; download Daily/Monthly Teacher &amp; Student Attendance PDFs (<code>/attendance/print</code>)</span>
+        </label>
+      </div>
+      <div class="fit"><button class="sec sm">Save PDF print access</button></div>
+    </form>
+  @endif
+
   @if (auth()->user()?->hasRole('super_admin') && $teacher->user)
     <div class="divider"></div>
     <form method="post" action="{{ route('teachers.scanner_access', $teacher->uid) }}" class="row" style="align-items:center">@csrf
@@ -229,10 +242,15 @@
       <span class="eyebrow">Date-by-Date Attendance</span>
       <h2>Monthly Attendance History — {{ $attendanceHistory['month_label'] }}</h2>
     </div>
-    <form method="get" action="{{ route('teachers.show', $teacher->uid) }}#attendance-history" class="inline" style="display:flex;gap:.4rem;align-items:center">
-      <input type="month" name="att_month" value="{{ $attendanceHistory['month'] }}">
-      <button type="submit" class="sec sm">Show Month</button>
-    </form>
+    <div style="display:flex;gap:.4rem;align-items:center;flex-wrap:wrap">
+      @can('attendance.print')
+        <a class="btn sm" target="_blank" href="{{ route('attendance.print.pdf', ['type' => 'teacher', 'period' => 'monthly', 'month' => $attendanceHistory['month'], 'teacher_uid' => $teacher->uid]) }}">Print PDF</a>
+      @endcan
+      <form method="get" action="{{ route('teachers.show', $teacher->uid) }}#attendance-history" class="inline" style="display:flex;gap:.4rem;align-items:center">
+        <input type="month" name="att_month" value="{{ $attendanceHistory['month'] }}">
+        <button type="submit" class="sec sm">Show Month</button>
+      </form>
+    </div>
   </div>
 
   <div style="display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:.85rem">

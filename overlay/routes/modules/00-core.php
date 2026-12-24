@@ -4,6 +4,7 @@ use App\Http\Controllers\AccessController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AdmitCardController;
 use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\AttendancePrintController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\FeeController;
 use App\Http\Controllers\IdCardController;
@@ -61,6 +62,7 @@ Route::middleware('can:teachers.manage')->group(function () {
     Route::post('/teachers/{teacher:uid}/reset-password', [TeacherController::class, 'resetPassword'])->name('teachers.reset_password');
     Route::post('/teachers/{teacher:uid}/attendance-scope', [TeacherController::class, 'setAttendanceScope'])->name('teachers.attendance_scope');
     Route::post('/teachers/{teacher:uid}/scanner-access', [TeacherController::class, 'setScannerAccess'])->name('teachers.scanner_access');
+    Route::post('/teachers/{teacher:uid}/attendance-print-access', [TeacherController::class, 'setAttendancePrintAccess'])->name('teachers.attendance_print_access');
     Route::post('/teachers/{teacher:uid}/head', [TeacherController::class, 'headSection'])->name('teachers.head');
     Route::post('/teachers/{teacher:uid}/assign', [TeacherController::class, 'assignSubject'])->name('teachers.assign');
     Route::delete('/teachers/{teacher:uid}/assign/{assignment}', [TeacherController::class, 'removeSubject'])->name('teachers.assign.remove');
@@ -90,6 +92,8 @@ Route::get('/attendance/scan', [AttendanceController::class, 'kiosk'])->name('at
 Route::post('/attendance/scan', [AttendanceController::class, 'scan'])->name('attendance.scan')->middleware('can:attendance.scan');
 Route::get('/my-attendance', [AttendanceController::class, 'myAttendance'])->name('attendance.mine');
 Route::get('/attendance/teachers/monthly', [AttendanceController::class, 'monthlyTeachers'])->name('attendance.teachers.monthly');
+Route::get('/attendance/print', [AttendancePrintController::class, 'index'])->name('attendance.print.index')->middleware('can:attendance.print');
+Route::get('/attendance/print/pdf', [AttendancePrintController::class, 'pdf'])->name('attendance.print.pdf')->middleware('can:attendance.print');
 Route::get('/attendance', [AttendanceController::class, 'report'])->name('attendance.report')->middleware('can:attendance.view');
 Route::post('/attendance/mark-student', [AttendanceController::class, 'markStudent'])->name('attendance.student_mark')->middleware('can:attendance.view');
 Route::get('/attendance/visual', [AttendanceController::class, 'visual'])->name('attendance.visual');

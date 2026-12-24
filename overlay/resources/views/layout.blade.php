@@ -31,6 +31,9 @@
         @if ($navStaff && Route::has('attendance.mine'))<a class="{{ request()->routeIs('attendance.mine') ? 'is-active' : '' }}" href="{{ route('attendance.mine') }}">My attendance</a>@endif
         @if ($navStaff && Route::has('my_profile.edit'))<a class="{{ request()->routeIs('my_profile.*') ? 'is-active' : '' }}" href="{{ route('my_profile.edit') }}">My profile</a>@endif
         @if ($navCanSeeClassReport)<a class="{{ request()->routeIs('attendance.report') ? 'is-active' : '' }}" href="{{ route('attendance.report') }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Attendance report</a>@endif
+        @if (Route::has('attendance.print.index'))
+          @can('attendance.print')<a class="{{ request()->routeIs('attendance.print.*') ? 'is-active' : '' }}" href="{{ route('attendance.print.index') }}">Attendance PDF</a>@endcan
+        @endif
         @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']))
           <a class="{{ request()->routeIs('attendance.visual') ? 'is-active' : '' }}" href="{{ route('attendance.visual') }}">Visual attendance</a>
           @if (Route::has('alerts.index'))
@@ -111,6 +114,9 @@
     @if ($navStaff && Route::has('attendance.mine'))<a class="{{ request()->routeIs('attendance.mine') ? 'is-active' : '' }}" href="{{ route('attendance.mine') }}">My attendance</a>@endif
     @if ($navStaff && Route::has('my_profile.edit'))<a class="{{ request()->routeIs('my_profile.*') ? 'is-active' : '' }}" href="{{ route('my_profile.edit') }}">My profile</a>@endif
     @if ($navCanSeeClassReport)<a class="{{ request()->routeIs('attendance.report') ? 'is-active' : '' }}" href="{{ route('attendance.report') }}">Attendance report</a>@endif
+    @if (Route::has('attendance.print.index'))
+      @can('attendance.print')<a class="{{ request()->routeIs('attendance.print.*') ? 'is-active' : '' }}" href="{{ route('attendance.print.index') }}">Attendance PDF</a>@endcan
+    @endif
     @if (auth()->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']))
       <a class="{{ request()->routeIs('attendance.visual') ? 'is-active' : '' }}" href="{{ route('attendance.visual') }}">Visual attendance</a>
       @if (Route::has('alerts.index'))

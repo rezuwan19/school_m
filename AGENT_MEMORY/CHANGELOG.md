@@ -1,5 +1,12 @@
 # Project Changelog
 
+## 2026-12-24
+- **Daily & Monthly Attendance PDF Print Center (`/attendance/print`) & Computer Operator Delegation:**
+  - Added pure-PHP multi-page A4 PDF generator (`App\Support\AttendanceReportPdf`) and `AttendancePrintController` for Daily & Monthly Teacher/Staff and Student attendance reports (inline print + direct download + individual teacher date-by-date monthly PDF).
+  - Added Spatie permission `attendance.print` (migration `2026_12_24_000001_seed_attendance_print_permission.php` + `CoreAccessSeeder`), granted by default to `super_admin`, `principal`, and `head_teacher`.
+  - Added built-in `computer_operator` staff role with `attendance.print` **disabled by default**, plus a 1-click delegation toggle on `/teachers/{uid}` (`teachers.attendance_print_access`) and `/access` so Super Admin/Principal/Headmaster can grant or revoke PDF print access anytime.
+  - Wired Print PDF buttons across `layout.blade.php`, `attendance/report.blade.php`, `attendance/teachers-monthly.blade.php`, `attendance/visual.blade.php`, and `teachers/show.blade.php`.
+
 ## 2026-12-15
 - **Weekly Half-Day Closing Time (Saturday) & Personal Teacher Telegram Alerts:**
   - Added configurable `attendance.half_day_weekday` (default `sat`) and `attendance.half_day_end_time` (default `13:00`) in `/settings`, honored by both `AttendanceRuleResolver` (biometric) and `AttendanceService` (barcode).

@@ -567,6 +567,40 @@ class TeacherController extends Controller
             : "Removed Attendance Scanner access from {$teacher->user->name}.");
     }
 
+    public function setAttendancePrintAccess(Request $r, Teacher $teacher)
+    {
+        abort_unless(
+            $r->user()?->hasAnyRole(['super_admin', 'principal', 'head_teacher']),
+            403,
+            'Only Super Admin, Principal, or Headmaster can delegate Attendance PDF Print access.'
+        );
+        abort_unless($teacher->user !== null, 404);
+
+        $allow = $r->boolean('allow_attendance_print');
+        \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'attendance.print', 'guard_name' => 'web']);
+
+        if ($allow) {
+            $teacher->user->givePermissionTo('attendance.print');
+        } else {
+            $teacher->user->revokePermissionTo('attendance.print');
+        }
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+
+        AuditLog::record(
+            'teacher.attendance_print_access_updated',
+            $teacher,
+            null,
+            ['uid' => $teacher->uid, 'allow_attendance_print' => $allow],
+            $r->user()->id,
+            $r->ip(),
+            ($allow ? 'Granted' : 'Revoked') . " Attendance PDF Print access for {$teacher->uid} ({$teacher->user->name})"
+        );
+
+        return back()->with('status', $allow
+            ? "Authorized {$teacher->user->name} to print & download Daily/Monthly Attendance PDFs (/attendance/print)."
+            : "Removed Attendance PDF Print access from {$teacher->user->name}.");
+    }
+
     public function headSection(Request $r, Teacher $teacher)
     {
         $v = $r->validate(['section_id' => 'required|exists:sections,id']);
