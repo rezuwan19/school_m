@@ -24,11 +24,21 @@ class BiometricMappingController extends Controller
             ->orderBy('device_user_id')
             ->get();
 
+        $mappedTeacherIds = $mappings
+            ->where('is_active', true)
+            ->pluck('teacher_id')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
         $devices = BiometricDevice::query()->orderBy('name')->get();
         $teachers = Teacher::query()
+            ->attendanceTracked()
             ->with('user')
             ->where('is_active', true)
             ->where('status', 'active')
+            ->when($mappedTeacherIds !== [], fn ($q) => $q->whereNotIn('id', $mappedTeacherIds))
             ->orderBy('employee_no')
             ->get();
 
