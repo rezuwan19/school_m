@@ -3,14 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\AcademicYear;
-use App\Models\Attendance;
-use App\Models\Enrollment;
 use App\Models\Section;
-use App\Models\Setting;
 use App\Models\Teacher;
-use App\Models\TeacherLeave;
-use App\Services\Attendance\AttendanceService;
-use App\Services\Attendance\HolidayCalendar;
+use App\Services\Attendance\AttendanceReportBuilder;
 use App\Support\AttendanceReportPdf;
 use App\Support\SchoolTime;
 use Illuminate\Http\Request;
@@ -23,6 +18,9 @@ class AttendancePrintController extends Controller
         $u = $r->user();
         abort_unless($u && $u->can('attendance.print'), 403, 'You do not have permission to print attendance PDFs.');
 
+        $tz = SchoolTime::timezone();
+        $now = Carbon::now($tz);
+
         $sections = Section::with('schoolClass')
             ->get()
             ->sortBy(fn ($s) => [$s->schoolClass->numeric_level, $s->name])
@@ -32,66 +30,50 @@ class AttendancePrintController extends Controller
         $teachers = Teacher::attendanceTracked()
             ->with(['user.roles'])
             ->where('status', 'active')
-            ->when(! $canSeeHead && $u->hasRole('head_teacher'), fn ($q) => $q->whereDoesntHave('user.roles', fn ($rq) => $rq->where('name', 'head_teacher')))
+            ->when(! $canSeeHead, fn ($q) => $q->whereDoesntHave('user.roles', fn ($rq) => $rq->where('name', 'head_teacher')))
             ->orderBy('employee_no')
             ->get();
+
+        $currentYear = (int) (AcademicYear::current()?->starts_on?->year ?: $now->year);
 
         return view('attendance.print-center', [
             'sections' => $sections,
             'teachers' => $teachers,
-            'today' => today()->toDateString(),
-            'currentMonth' => today()->format('Y-m'),
+            'today' => $now->toDateString(),
+            'currentWeekStart' => $now->copy()->startOfWeek(Carbon::SATURDAY)->toDateString(),
+            'currentMonth' => $now->format('Y-m'),
+            'currentYear' => $currentYear,
         ]);
     }
 
-    public function pdf(Request $r, AttendanceService $svc, HolidayCalendar $cal)
+    /**
+     * Primary A4 Landscape HTML Print Sheet (@page { size: A4 landscape; }).
+     */
+    public function sheet(Request $r, AttendanceReportBuilder $builder)
     {
         $u = $r->user();
         abort_unless($u && $u->can('attendance.print'), 403, 'You do not have permission to print attendance PDFs.');
 
-        $v = $r->validate([
-            'type' => ['required', 'in:teacher,student'],
-            'period' => ['required', 'in:daily,monthly'],
-            'date' => ['nullable', 'date'],
-            'month' => ['nullable', 'regex:/^\d{4}-\d{2}$/'],
-            'section_id' => ['nullable', 'integer'],
-            'teacher_uid' => ['nullable', 'string', 'max:40'],
-            'download' => ['nullable', 'boolean'],
+        $report = $builder->buildFromRequest($r);
+
+        return view('attendance.print-landscape', [
+            'report' => $report,
         ]);
+    }
 
-        $type = (string) $v['type'];
-        $period = (string) $v['period'];
-        $date = ! empty($v['date']) ? Carbon::parse($v['date'])->toDateString() : today()->toDateString();
-        $month = ! empty($v['month']) ? (string) $v['month'] : today()->format('Y-m');
-        $download = $r->boolean('download');
+    /**
+     * Pure-PHP A4 Landscape PDF 1.4 binary endpoint (inline or attachment).
+     */
+    public function pdf(Request $r, AttendanceReportBuilder $builder)
+    {
+        $u = $r->user();
+        abort_unless($u && $u->can('attendance.print'), 403, 'You do not have permission to print attendance PDFs.');
 
-        $baseMeta = [
-            'school_name' => (string) Setting::get('school.name', 'School Management System'),
-            'school_address' => trim((string) Setting::get('school.address', '')) ?: null,
-            'school_phone' => trim((string) Setting::get('school.phone', '')) ?: null,
-            'generated_at' => now()->setTimezone(SchoolTime::timezone())->format('d M Y, h:i A'),
-            'generated_by' => (string) ($u->name ?? 'Staff'),
-        ];
-
-        if ($type === 'teacher' && $period === 'daily') {
-            [$doc, $filename] = $this->buildTeacherDaily($u, $date, $cal, $baseMeta);
-        } elseif ($type === 'teacher' && $period === 'monthly') {
-            $teacherUid = trim((string) ($v['teacher_uid'] ?? ''));
-            if ($teacherUid !== '') {
-                [$doc, $filename] = $this->buildSingleTeacherMonthly($u, $teacherUid, $month, $cal, $baseMeta);
-            } else {
-                [$doc, $filename] = $this->buildTeacherMonthly($u, $month, $cal, $baseMeta);
-            }
-        } elseif ($type === 'student' && $period === 'daily') {
-            $sectionId = ! empty($v['section_id']) ? (int) $v['section_id'] : null;
-            [$doc, $filename] = $this->buildStudentDaily($date, $sectionId, $svc, $cal, $baseMeta);
-        } else {
-            $sectionId = ! empty($v['section_id']) ? (int) $v['section_id'] : null;
-            [$doc, $filename] = $this->buildStudentMonthly($month, $sectionId, $cal, $baseMeta);
-        }
+        $report = $builder->buildFromRequest($r);
+        [$doc, $filename] = $this->toPdfDocument($report);
 
         $binary = AttendanceReportPdf::render($doc);
-        $disposition = $download ? 'attachment' : 'inline';
+        $disposition = $r->boolean('download') ? 'attachment' : 'inline';
 
         return response($binary, 200, [
             'Content-Type' => 'application/pdf',
@@ -101,619 +83,312 @@ class AttendancePrintController extends Controller
     }
 
     /**
-     * @param  array<string, mixed>  $baseMeta
+     * Convert the normalized report DTO into an A4 Landscape AttendanceReportPdf specification.
+     *
+     * @param  array<string, mixed>  $report
      * @return array{0: array<string, mixed>, 1: string}
      */
-    private function buildTeacherDaily($u, string $date, HolidayCalendar $cal, array $baseMeta): array
+    private function toPdfDocument(array $report): array
     {
-        $holiday = $cal->forDate($date);
-        $canSeeHead = $u->hasAnyRole(['super_admin', 'principal']);
-        $teachers = Teacher::attendanceTracked()
-            ->with(['user.roles', 'attendanceShift'])
-            ->where('status', 'active')
-            ->when(! $canSeeHead && $u->hasRole('head_teacher'), fn ($q) => $q->whereDoesntHave('user.roles', fn ($rq) => $rq->where('name', 'head_teacher')))
-            ->orderBy('employee_no')
-            ->get();
+        $type = (string) $report['type'];
+        $period = (string) $report['period'];
+        $params = $report['params'];
+        $showTimes = (bool) ($params['show_times'] ?? true);
+        $monthLayout = (string) ($params['month_layout'] ?? 'full');
 
-        $recs = Attendance::with('shift')
-            ->where('person_type', 'teacher')
-            ->whereDate('attendance_date', $date)
-            ->whereIn('person_id', $teachers->pluck('id'))
-            ->get()
-            ->keyBy('person_id');
+        $summaryItems = array_map(
+            static fn (array $kpi): string => $kpi['label'] . ': ' . $kpi['value'],
+            $report['kpis'] ?? []
+        );
 
-        $leaves = TeacherLeave::query()
-            ->whereIn('teacher_id', $teachers->pluck('id'))
-            ->whereDate('leave_date', $date)
-            ->get()
-            ->keyBy('teacher_id');
+        $sections = match ($period) {
+            'daily' => $this->buildDailyPdfSections($report, $showTimes),
+            'weekly' => $this->buildMatrixPdfSections($report, $showTimes, false),
+            'monthly' => $this->buildMatrixPdfSections($report, $showTimes, $showTimes || $monthLayout === 'split'),
+            'yearly' => $this->buildYearlyPdfSections($report),
+        };
 
-        $rows = [];
-        $counts = ['present' => 0, 'late' => 0, 'absent' => 0, 'leave' => 0, 'incomplete' => 0, 'holiday' => 0];
-        $sl = 1;
+        $compact = in_array($period, ['weekly', 'monthly', 'yearly'], true);
 
-        foreach ($teachers as $t) {
-            $rec = $recs->get($t->id);
-            if ($rec) {
-                $status = $rec->status;
-            } elseif ($leaves->has($t->id)) {
-                $status = 'leave';
-            } elseif ($holiday) {
-                $status = 'holiday';
-            } else {
-                $status = 'absent';
-            }
-
-            if ($status === 'present') {
-                $counts['present']++;
-            } elseif ($status === 'late') {
-                $counts['late']++;
-            } elseif ($status === 'leave') {
-                $counts['leave']++;
-            } elseif ($status === 'incomplete_punch') {
-                $counts['incomplete']++;
-            } elseif ($status === 'holiday') {
-                $counts['holiday']++;
-            } else {
-                $counts['absent']++;
-            }
-
-            $notes = [];
-            if ($rec && $rec->late_minutes > 0) {
-                $notes[] = 'Late +' . $rec->late_minutes . 'm';
-            }
-            if ($rec && $rec->early_leave_minutes > 0) {
-                $notes[] = 'Early -' . $rec->early_leave_minutes . 'm';
-            }
-            if ($rec && $rec->is_manual_override) {
-                $notes[] = 'Manual';
-            }
-
-            $rows[] = [
-                (string) $sl++,
-                (string) $t->uid,
-                (string) ($t->user->name ?? '-'),
-                (string) ($t->designation ?: 'Teacher'),
-                ucfirst(str_replace('_', ' ', $status)),
-                $rec?->check_in_at ? SchoolTime::fmt($rec->check_in_at) : '-',
-                $rec?->check_out_at ? SchoolTime::fmt($rec->check_out_at) : '-',
-                $notes !== [] ? implode(', ', $notes) : ($holiday ? (string) $holiday['title'] : '-'),
-            ];
-        }
-
-        $dateLabel = Carbon::parse($date)->format('d M Y (l)');
-        $summary = [
-            'Total Staff: ' . $teachers->count(),
-            'Present: ' . $counts['present'],
-            'Late: ' . $counts['late'],
-            'Absent: ' . $counts['absent'],
-            'Leave: ' . $counts['leave'],
+        $doc = [
+            'landscape' => true,
+            'compact' => $compact,
+            'signatures' => ['Prepared By', 'Headmaster', 'Principal'],
+            'school_name' => (string) ($report['school']['name'] ?? 'School Management System'),
+            'school_address' => $report['school']['address'] ?? null,
+            'school_phone' => $report['school']['phone'] ?? null,
+            'title' => (string) $report['title'],
+            'subtitle' => (string) $report['subtitle'],
+            'generated_at' => (string) $report['generated_at'],
+            'generated_by' => (string) $report['generated_by'],
+            'summary_items' => $summaryItems,
+            'sections' => $sections,
         ];
-        if ($counts['incomplete'] > 0) {
-            $summary[] = 'Incomplete: ' . $counts['incomplete'];
-        }
-        if ($holiday) {
-            $summary[] = 'Holiday: ' . $holiday['title'];
-        }
 
-        $doc = array_merge($baseMeta, [
-            'title' => 'DAILY TEACHER & STAFF ATTENDANCE REPORT',
-            'subtitle' => 'Date: ' . $dateLabel,
-            'summary_items' => $summary,
-            'sections' => [[
-                'heading' => 'Teacher & Staff Attendance Register',
-                'subheading' => $date,
-                'columns' => [
-                    ['label' => 'SL', 'width' => 26, 'align' => 'right'],
-                    ['label' => 'ID', 'width' => 62],
-                    ['label' => 'Name', 'width' => 135],
-                    ['label' => 'Designation', 'width' => 88],
-                    ['label' => 'Status', 'width' => 64],
-                    ['label' => 'In Time', 'width' => 54, 'align' => 'right'],
-                    ['label' => 'Out Time', 'width' => 54, 'align' => 'right'],
-                    ['label' => 'Remarks', 'width' => 78],
-                ],
-                'rows' => $rows,
-            ]],
-        ]);
-
-        return [$doc, "Teacher-Attendance-Daily-{$date}.pdf"];
+        return [$doc, $this->buildFilename($type, $period, $params)];
     }
 
     /**
-     * @param  array<string, mixed>  $baseMeta
-     * @return array{0: array<string, mixed>, 1: string}
+     * @param  array<string, mixed>  $report
+     * @return list<array<string, mixed>>
      */
-    private function buildTeacherMonthly($u, string $month, HolidayCalendar $cal, array $baseMeta): array
+    private function buildDailyPdfSections(array $report, bool $showTimes): array
     {
-        $mStart = Carbon::createFromFormat('Y-m-d', $month . '-01')->startOfMonth();
-        $mEnd = $mStart->copy()->endOfMonth();
-        $todayStr = today()->toDateString();
-        $effectiveEnd = $mEnd->toDateString() > $todayStr ? Carbon::parse($todayStr) : $mEnd->copy();
+        $isTeacher = $report['type'] === 'teacher';
+        $metaLabel = $isTeacher ? 'Designation' : 'Roll & Section';
 
-        $canSeeHead = $u->hasAnyRole(['super_admin', 'principal']);
-        $teachers = Teacher::attendanceTracked()
-            ->with(['user.roles'])
-            ->where('status', 'active')
-            ->when(! $canSeeHead && $u->hasRole('head_teacher'), fn ($q) => $q->whereDoesntHave('user.roles', fn ($rq) => $rq->where('name', 'head_teacher')))
-            ->orderBy('employee_no')
-            ->get();
+        $columns = [
+            ['label' => 'SL', 'width' => 26, 'align' => 'right'],
+            ['label' => 'ID', 'width' => 64],
+            ['label' => 'Name', 'width' => $showTimes ? 150 : 195],
+            ['label' => $metaLabel, 'width' => $showTimes ? 105 : 135],
+            ['label' => 'Shift', 'width' => 104, 'align' => 'center'],
+            ['label' => 'Status', 'width' => 60, 'align' => 'center'],
+        ];
 
-        $allRecs = Attendance::query()
-            ->where('person_type', 'teacher')
-            ->whereIn('person_id', $teachers->pluck('id'))
-            ->whereBetween('attendance_date', [$mStart->toDateString(), $mEnd->toDateString()])
-            ->get()
-            ->groupBy('person_id');
-
-        $allLeaves = TeacherLeave::query()
-            ->whereIn('teacher_id', $teachers->pluck('id'))
-            ->whereBetween('leave_date', [$mStart->toDateString(), $mEnd->toDateString()])
-            ->get()
-            ->groupBy('teacher_id');
-
-        $workingDays = [];
-        $cur = $mStart->copy();
-        while ($cur->lte($effectiveEnd)) {
-            $dStr = $cur->toDateString();
-            if (! $cal->isHoliday($dStr)) {
-                $workingDays[] = $dStr;
-            }
-            $cur->addDay();
-        }
-        $totalWorkingDays = count($workingDays);
-
-        $rows = [];
-        $sumAttended = 0;
-        $sumAbsent = 0;
-        $sl = 1;
-
-        foreach ($teachers as $t) {
-            $tRecs = ($allRecs->get($t->id) ?? collect())->keyBy(fn ($a) => $a->attendance_date->toDateString());
-            $tLeaves = ($allLeaves->get($t->id) ?? collect())->keyBy(fn ($l) => $l->leave_date->toDateString());
-
-            $present = 0;
-            $late = 0;
-            $absent = 0;
-            $leave = 0;
-            $incomplete = 0;
-
-            foreach ($workingDays as $dStr) {
-                $rec = $tRecs->get($dStr);
-                if ($rec) {
-                    if ($rec->status === 'present') {
-                        $present++;
-                    } elseif ($rec->status === 'late') {
-                        $late++;
-                    } elseif ($rec->status === 'incomplete_punch') {
-                        $incomplete++;
-                    } elseif ($rec->status === 'leave') {
-                        $leave++;
-                    } elseif ($rec->status === 'absent') {
-                        $absent++;
-                    } else {
-                        $present++;
-                    }
-                } elseif ($tLeaves->has($dStr)) {
-                    $leave++;
-                } else {
-                    $absent++;
-                }
-            }
-
-            $attended = $present + $late + $incomplete;
-            $pct = $totalWorkingDays > 0 ? (int) round(($attended / $totalWorkingDays) * 100) : 0;
-            $sumAttended += $attended;
-            $sumAbsent += $absent;
-
-            $rows[] = [
-                (string) $sl++,
-                (string) $t->uid,
-                (string) ($t->user->name ?? '-'),
-                (string) ($t->designation ?: 'Teacher'),
-                (string) $attended,
-                (string) $present,
-                (string) $late,
-                (string) $incomplete,
-                (string) $leave,
-                (string) $absent,
-                $pct . '%',
-            ];
+        if ($showTimes) {
+            $columns[] = ['label' => 'Check-In', 'width' => 60, 'align' => 'center'];
+            $columns[] = ['label' => 'Check-Out', 'width' => 60, 'align' => 'center'];
+            $columns[] = ['label' => 'Work Hrs', 'width' => 54, 'align' => 'center'];
         }
 
-        $doc = array_merge($baseMeta, [
-            'title' => 'MONTHLY TEACHER & STAFF ATTENDANCE SUMMARY',
-            'subtitle' => 'Month: ' . $mStart->format('F Y') . '   |   Working Days Elapsed: ' . $totalWorkingDays,
-            'summary_items' => [
-                'Total Staff: ' . $teachers->count(),
-                'Working Days: ' . $totalWorkingDays,
-                'Total Attended Days: ' . $sumAttended,
-                'Total Absent Days: ' . $sumAbsent,
-            ],
-            'sections' => [[
-                'heading' => 'Monthly Attendance Summary — ' . $mStart->format('F Y'),
-                'columns' => [
-                    ['label' => 'SL', 'width' => 24, 'align' => 'right'],
-                    ['label' => 'ID', 'width' => 58],
-                    ['label' => 'Name', 'width' => 136],
-                    ['label' => 'Designation', 'width' => 86],
-                    ['label' => 'Att.', 'width' => 34, 'align' => 'right'],
-                    ['label' => 'OnTime', 'width' => 42, 'align' => 'right'],
-                    ['label' => 'Late', 'width' => 34, 'align' => 'right'],
-                    ['label' => 'Inc.', 'width' => 32, 'align' => 'right'],
-                    ['label' => 'Leave', 'width' => 38, 'align' => 'right'],
-                    ['label' => 'Abs.', 'width' => 34, 'align' => 'right'],
-                    ['label' => 'Rate', 'width' => 40, 'align' => 'right'],
-                ],
-                'rows' => $rows,
-            ]],
-        ]);
-
-        return [$doc, "Teacher-Attendance-Monthly-{$month}.pdf"];
-    }
-
-    /**
-     * @param  array<string, mixed>  $baseMeta
-     * @return array{0: array<string, mixed>, 1: string}
-     */
-    private function buildSingleTeacherMonthly($u, string $teacherUid, string $month, HolidayCalendar $cal, array $baseMeta): array
-    {
-        $teacher = Teacher::with(['user.roles', 'attendanceShift'])->where('uid', $teacherUid)->firstOrFail();
-        $canSeeHead = $u->hasAnyRole(['super_admin', 'principal']);
-        if (! $canSeeHead && $u->hasRole('head_teacher') && $teacher->user?->hasRole('head_teacher')) {
-            abort(403, 'You cannot print the Headmaster attendance sheet.');
-        }
-
-        $mStart = Carbon::createFromFormat('Y-m-d', $month . '-01')->startOfMonth();
-        $mEnd = $mStart->copy()->endOfMonth();
-        $todayStr = today()->toDateString();
-        $effectiveEnd = $mEnd->toDateString() > $todayStr ? Carbon::parse($todayStr) : $mEnd->copy();
-
-        $recs = Attendance::query()
-            ->where('person_type', 'teacher')
-            ->where('person_id', $teacher->id)
-            ->whereBetween('attendance_date', [$mStart->toDateString(), $mEnd->toDateString()])
-            ->get()
-            ->keyBy(fn ($a) => $a->attendance_date->toDateString());
-
-        $leaves = TeacherLeave::query()
-            ->where('teacher_id', $teacher->id)
-            ->whereBetween('leave_date', [$mStart->toDateString(), $mEnd->toDateString()])
-            ->get()
-            ->keyBy(fn ($l) => $l->leave_date->toDateString());
-
-        $rows = [];
-        $counts = ['present' => 0, 'late' => 0, 'absent' => 0, 'leave' => 0, 'holiday' => 0, 'incomplete' => 0];
-
-        $cur = $mStart->copy();
-        while ($cur->lte($effectiveEnd)) {
-            $dStr = $cur->toDateString();
-            $rec = $recs->get($dStr);
-            $hol = $cal->forDate($dStr);
-            $lv = $leaves->get($dStr);
-
-            if ($rec) {
-                $status = $rec->status;
-            } elseif ($lv) {
-                $status = 'leave';
-            } elseif ($hol) {
-                $status = 'holiday';
-            } else {
-                $status = 'absent';
-            }
-
-            if ($status === 'present') {
-                $counts['present']++;
-            } elseif ($status === 'late') {
-                $counts['late']++;
-            } elseif ($status === 'leave') {
-                $counts['leave']++;
-            } elseif ($status === 'holiday') {
-                $counts['holiday']++;
-            } elseif ($status === 'incomplete_punch') {
-                $counts['incomplete']++;
-            } else {
-                $counts['absent']++;
-            }
-
-            $detail = $hol['title'] ?? ($lv ? ('Leave: ' . ($lv->reason ?: $lv->leave_type)) : ($rec?->source ?: '-'));
-            if ($rec && $rec->late_minutes > 0) {
-                $detail = 'Late +' . $rec->late_minutes . 'm';
-            }
-            if ($rec && $rec->early_leave_minutes > 0) {
-                $detail .= ($detail !== '-' ? ', ' : '') . 'Early -' . $rec->early_leave_minutes . 'm';
-            }
-
-            $rows[] = [
-                $dStr,
-                $cur->format('D'),
-                ucfirst(str_replace('_', ' ', $status)),
-                $rec?->check_in_at ? SchoolTime::fmt($rec->check_in_at) : '-',
-                $rec?->check_out_at ? SchoolTime::fmt($rec->check_out_at) : '-',
-                (string) $detail,
-            ];
-            $cur->addDay();
-        }
-
-        $attended = $counts['present'] + $counts['late'] + $counts['incomplete'];
-        $doc = array_merge($baseMeta, [
-            'title' => 'INDIVIDUAL TEACHER MONTHLY ATTENDANCE SHEET',
-            'subtitle' => ($teacher->user->name ?? $teacher->uid) . ' (' . $teacher->uid . ')  |  ' . ($teacher->designation ?: 'Teacher') . '  |  ' . $mStart->format('F Y'),
-            'summary_items' => [
-                'Attended: ' . $attended,
-                'On Time: ' . $counts['present'],
-                'Late: ' . $counts['late'],
-                'Absent: ' . $counts['absent'],
-                'Leave: ' . $counts['leave'],
-                'Holiday: ' . $counts['holiday'],
-            ],
-            'sections' => [[
-                'heading' => 'Date-by-Date Attendance Log — ' . $mStart->format('F Y'),
-                'columns' => [
-                    ['label' => 'Date', 'width' => 76],
-                    ['label' => 'Day', 'width' => 42],
-                    ['label' => 'Status', 'width' => 86],
-                    ['label' => 'Check-In', 'width' => 68, 'align' => 'right'],
-                    ['label' => 'Check-Out', 'width' => 68, 'align' => 'right'],
-                    ['label' => 'Remarks / Details', 'width' => 191],
-                ],
-                'rows' => $rows,
-            ]],
-        ]);
-
-        $safeUid = preg_replace('/[^A-Za-z0-9\-_]/', '', $teacher->uid) ?: 'teacher';
-
-        return [$doc, "Teacher-{$safeUid}-Attendance-{$month}.pdf"];
-    }
-
-    /**
-     * @param  array<string, mixed>  $baseMeta
-     * @return array{0: array<string, mixed>, 1: string}
-     */
-    private function buildStudentDaily(string $date, ?int $sectionId, AttendanceService $svc, HolidayCalendar $cal, array $baseMeta): array
-    {
-        $year = AcademicYear::current();
-        $holiday = $cal->forDate($date);
-
-        $sections = Section::with('schoolClass')
-            ->when($sectionId !== null, fn ($q) => $q->whereKey($sectionId))
-            ->get()
-            ->sortBy(fn ($s) => [$s->schoolClass->numeric_level, $s->name])
-            ->values();
+        $columns[] = ['label' => 'Late / Early', 'width' => 68, 'align' => 'center'];
+        $columns[] = ['label' => 'Remarks', 'width' => $showTimes ? 105 : 140];
 
         $pdfSections = [];
-        $totStudents = 0;
-        $totPresent = 0;
-        $totLate = 0;
-        $totAbsent = 0;
-
-        foreach ($sections as $sec) {
-            $secRows = $year ? $svc->sectionReport($sec->id, $year->id, $date) : [];
-            if ($secRows === [] && $sectionId === null) {
-                continue;
-            }
-
-            $sPresent = 0;
-            $sLate = 0;
-            $sAbsent = 0;
-            $tableRows = [];
-
-            foreach ($secRows as $row) {
-                $st = $row['status'];
-                if ($st === 'present') {
-                    $sPresent++;
-                } elseif ($st === 'late') {
-                    $sLate++;
-                } elseif ($st === 'absent') {
-                    $sAbsent++;
-                }
-
-                $tableRows[] = [
-                    (string) ($row['enrollment']->roll_no ?? '-'),
-                    (string) $row['student']->uid,
-                    (string) $row['student']->name,
-                    ucfirst((string) $st),
-                    $row['check_in'] ? SchoolTime::fmt($row['check_in']) : '-',
-                    $row['check_out'] ? SchoolTime::fmt($row['check_out']) : '-',
+        foreach ($report['groups'] as $g) {
+            $rows = [];
+            foreach ($g['rows'] as $r) {
+                $cells = [
+                    (string) $r['sl'],
+                    (string) $r['uid'],
+                    (string) $r['name'],
+                    (string) $r['meta'],
+                    (string) $r['shift'],
+                    (string) $r['status'],
                 ];
+                if ($showTimes) {
+                    $cells[] = (string) $r['check_in'];
+                    $cells[] = (string) $r['check_out'];
+                    $cells[] = (string) $r['work_hours'];
+                }
+                $cells[] = (string) $r['late_early'];
+                $cells[] = (string) $r['remarks'];
+                $rows[] = $cells;
             }
 
-            $totStudents += count($secRows);
-            $totPresent += $sPresent;
-            $totLate += $sLate;
-            $totAbsent += $sAbsent;
-
             $pdfSections[] = [
-                'heading' => $sec->label(),
-                'subheading' => 'Total: ' . count($secRows) . ' | Present: ' . $sPresent . ' | Late: ' . $sLate . ' | Absent: ' . $sAbsent,
-                'columns' => [
-                    ['label' => 'Roll', 'width' => 42, 'align' => 'right'],
-                    ['label' => 'Student ID', 'width' => 76],
-                    ['label' => 'Student Name', 'width' => 205],
-                    ['label' => 'Status', 'width' => 74],
-                    ['label' => 'In Time', 'width' => 67, 'align' => 'right'],
-                    ['label' => 'Out Time', 'width' => 67, 'align' => 'right'],
-                ],
-                'rows' => $tableRows,
+                'heading' => $g['heading'],
+                'subheading' => $g['subheading'],
+                'font_size' => 7.8,
+                'cell_pad' => 3.0,
+                'columns' => $columns,
+                'rows' => $rows,
             ];
         }
 
-        if ($pdfSections === []) {
-            $pdfSections[] = [
-                'heading' => 'Student Attendance',
-                'columns' => [
-                    ['label' => 'Roll', 'width' => 42, 'align' => 'right'],
-                    ['label' => 'Student ID', 'width' => 76],
-                    ['label' => 'Student Name', 'width' => 205],
-                    ['label' => 'Status', 'width' => 74],
-                    ['label' => 'In Time', 'width' => 67, 'align' => 'right'],
-                    ['label' => 'Out Time', 'width' => 67, 'align' => 'right'],
-                ],
-                'rows' => [],
-            ];
-        }
-
-        $scopeLabel = $sectionId !== null && $sections->isNotEmpty() ? $sections->first()->label() : 'All Classes & Sections';
-        $summary = [
-            'Total Students: ' . $totStudents,
-            'Present: ' . $totPresent,
-            'Late: ' . $totLate,
-            'Absent: ' . $totAbsent,
-        ];
-        if ($holiday) {
-            $summary[] = 'Holiday: ' . $holiday['title'];
-        }
-
-        $doc = array_merge($baseMeta, [
-            'title' => 'DAILY STUDENT ATTENDANCE REPORT',
-            'subtitle' => 'Date: ' . Carbon::parse($date)->format('d M Y (l)') . '   |   Scope: ' . $scopeLabel,
-            'summary_items' => $summary,
-            'sections' => $pdfSections,
-        ]);
-
-        return [$doc, "Student-Attendance-Daily-{$date}.pdf"];
+        return $pdfSections;
     }
 
     /**
-     * @param  array<string, mixed>  $baseMeta
-     * @return array{0: array<string, mixed>, 1: string}
+     * Build Weekly (7-day) or Monthly (1-31 full or 1-15 / 16-31 split) A4 Landscape PDF sections.
+     *
+     * @param  array<string, mixed>  $report
+     * @return list<array<string, mixed>>
      */
-    private function buildStudentMonthly(string $month, ?int $sectionId, HolidayCalendar $cal, array $baseMeta): array
+    private function buildMatrixPdfSections(array $report, bool $showTimes, bool $splitHalfMonth): array
     {
-        $year = AcademicYear::current();
-        $mStart = Carbon::createFromFormat('Y-m-d', $month . '-01')->startOfMonth();
-        $mEnd = $mStart->copy()->endOfMonth();
-        $todayStr = today()->toDateString();
-        $effectiveEnd = $mEnd->toDateString() > $todayStr ? Carbon::parse($todayStr) : $mEnd->copy();
-
-        $workingDays = [];
-        $cur = $mStart->copy();
-        while ($cur->lte($effectiveEnd)) {
-            $dStr = $cur->toDateString();
-            if (! $cal->isHoliday($dStr)) {
-                $workingDays[] = $dStr;
-            }
-            $cur->addDay();
-        }
-        $totalWorkingDays = count($workingDays);
-
-        $sections = Section::with('schoolClass')
-            ->when($sectionId !== null, fn ($q) => $q->whereKey($sectionId))
-            ->get()
-            ->sortBy(fn ($s) => [$s->schoolClass->numeric_level, $s->name])
-            ->values();
-
+        $isWeekly = $report['period'] === 'weekly';
         $pdfSections = [];
-        $totStudents = 0;
 
-        foreach ($sections as $sec) {
-            if (! $year) {
-                continue;
-            }
-            $enrollments = Enrollment::with('student')
-                ->where('academic_year_id', $year->id)
-                ->where('section_id', $sec->id)
-                ->whereHas('student', fn ($q) => $q->where('status', 'active'))
-                ->orderBy('roll_no')
-                ->get();
+        foreach ($report['groups'] as $g) {
+            $allDays = $g['days'] ?? [];
+            $totalDays = count($allDays);
 
-            if ($enrollments->isEmpty() && $sectionId === null) {
-                continue;
-            }
+            $slices = ($splitHalfMonth && $totalDays > 15)
+                ? [
+                    ['offset' => 0, 'length' => 15, 'tag' => ' (Days 01-15)'],
+                    ['offset' => 15, 'length' => $totalDays - 15, 'tag' => ' (Days 16-' . sprintf('%02d', $totalDays) . ')'],
+                ]
+                : [
+                    ['offset' => 0, 'length' => $totalDays, 'tag' => ''],
+                ];
 
-            $studentIds = $enrollments->pluck('student_id');
-            $allRecs = Attendance::query()
-                ->where('person_type', 'student')
-                ->whereIn('person_id', $studentIds)
-                ->whereBetween('attendance_date', [$mStart->toDateString(), $mEnd->toDateString()])
-                ->get()
-                ->groupBy('person_id');
+            foreach ($slices as $sIdx => $slice) {
+                $daySlice = array_slice($allDays, $slice['offset'], $slice['length']);
+                $isFull31 = ! $isWeekly && ! $splitHalfMonth;
 
-            $tableRows = [];
-            foreach ($enrollments as $enr) {
-                $sRecs = ($allRecs->get($enr->student_id) ?? collect())->keyBy(fn ($a) => $a->attendance_date->toDateString());
-                $present = 0;
-                $late = 0;
-                $absent = 0;
+                $columns = [
+                    ['label' => 'SL', 'width' => $isFull31 ? 20 : 22, 'align' => 'right'],
+                    ['label' => 'Name & ID', 'width' => $isFull31 ? 126 : 138],
+                ];
 
-                foreach ($workingDays as $dStr) {
-                    $rec = $sRecs->get($dStr);
-                    if ($rec) {
-                        if ($rec->status === 'late') {
-                            $late++;
-                        } elseif ($rec->status === 'absent') {
-                            $absent++;
+                $dayColW = $isWeekly ? 76.0 : ($splitHalfMonth ? 34.0 : 17.5);
+                foreach ($daySlice as $d) {
+                    $hdr = $isWeekly
+                        ? ($d['dow'] . ' ' . $d['day_num'] . ($d['is_half_day'] ? "\nHalf" : ($d['is_holiday'] ? "\nHol" : '')))
+                        : ($d['day_num'] . "\n" . $d['dow_short']);
+
+                    $fillGray = $d['is_holiday'] ? 0.91 : ($d['is_half_day'] ? 0.955 : null);
+                    $columns[] = [
+                        'label' => $hdr,
+                        'width' => $dayColW,
+                        'align' => 'center',
+                        'fill_gray' => $fillGray,
+                    ];
+                }
+
+                $columns[] = ['label' => 'Att', 'width' => $isFull31 ? 22 : 28, 'align' => 'right'];
+                $columns[] = ['label' => 'P', 'width' => $isFull31 ? 20 : 24, 'align' => 'right'];
+                $columns[] = ['label' => 'L', 'width' => $isFull31 ? 20 : 24, 'align' => 'right'];
+                $columns[] = ['label' => 'A', 'width' => $isFull31 ? 20 : 24, 'align' => 'right'];
+                $columns[] = ['label' => 'LV', 'width' => $isFull31 ? 20 : 24, 'align' => 'right'];
+                $columns[] = ['label' => 'Rate', 'width' => $isFull31 ? 30 : 36, 'align' => 'right'];
+
+                $rows = [];
+                foreach ($g['rows'] as $r) {
+                    $personCell = $isFull31
+                        ? ($r['name'] . ' (' . $r['uid'] . ')')
+                        : ($r['name'] . "\n" . $r['uid'] . ' - ' . $r['meta']);
+
+                    $rowCells = [
+                        (string) $r['sl'],
+                        $personCell,
+                    ];
+
+                    $cellSlice = array_slice($r['cells'], $slice['offset'], $slice['length']);
+                    foreach ($cellSlice as $c) {
+                        $code = (string) $c['code'];
+                        if (! $showTimes || $code === 'H' || $code === '-') {
+                            $rowCells[] = $code;
+                        } elseif ($isWeekly) {
+                            $inStr = $c['in'] !== '' ? $c['in'] : '-';
+                            $outStr = $c['out'] !== '' ? $c['out'] : ($code === 'INC' ? 'No Out' : '-');
+                            $rowCells[] = ($c['in'] !== '' || $c['out'] !== '')
+                                ? ($code . "\n" . $inStr . "\n" . $outStr)
+                                : $code;
                         } else {
-                            $present++;
+                            $inStr = $c['in_compact'] !== '' ? $c['in_compact'] : '-';
+                            $outStr = $c['out_compact'] !== '' ? $c['out_compact'] : '-';
+                            $rowCells[] = ($c['in_compact'] !== '' || $c['out_compact'] !== '')
+                                ? ($code . "\n" . $inStr . "\n" . $outStr)
+                                : $code;
                         }
-                    } else {
-                        $absent++;
                     }
+
+                    $sum = $r['summary'];
+                    $rowCells[] = (string) $sum['attended'];
+                    $rowCells[] = (string) $sum['present'];
+                    $rowCells[] = (string) $sum['late'];
+                    $rowCells[] = (string) $sum['absent'];
+                    $rowCells[] = (string) $sum['leave'];
+                    $rowCells[] = number_format((float) $sum['rate'], 0) . '%';
+
+                    $rows[] = $rowCells;
                 }
 
-                $attended = $present + $late;
-                $pct = $totalWorkingDays > 0 ? (int) round(($attended / $totalWorkingDays) * 100) : 0;
+                $pdfSections[] = [
+                    'heading' => $g['heading'] . $slice['tag'],
+                    'subheading' => $sIdx === 0 ? $g['subheading'] : 'Continued',
+                    'font_size' => $isFull31 ? 6.6 : ($isWeekly ? 7.2 : 6.8),
+                    'cell_pad' => $isFull31 ? 1.5 : 2.2,
+                    'columns' => $columns,
+                    'rows' => $rows,
+                    'footer_note' => 'Legend: P = Present | L = Late | A = Absent | LV = Approved Leave | H = Holiday | INC = Incomplete Punch',
+                ];
+            }
+        }
 
-                $tableRows[] = [
-                    (string) ($enr->roll_no ?? '-'),
-                    (string) $enr->student->uid,
-                    (string) $enr->student->name,
-                    (string) $attended,
-                    (string) $present,
-                    (string) $late,
-                    (string) $absent,
-                    $pct . '%',
+        return $pdfSections;
+    }
+
+    /**
+     * @param  array<string, mixed>  $report
+     * @return list<array<string, mixed>>
+     */
+    private function buildYearlyPdfSections(array $report): array
+    {
+        $pdfSections = [];
+
+        foreach ($report['groups'] as $g) {
+            $columns = [
+                ['label' => 'SL', 'width' => 22, 'align' => 'right'],
+                ['label' => 'Name & ID', 'width' => 145],
+            ];
+
+            foreach ($g['months'] ?? [] as $m) {
+                $columns[] = [
+                    'label' => $m['short'] . "\n(" . $m['working_days'] . 'd)',
+                    'width' => 41,
+                    'align' => 'center',
                 ];
             }
 
-            $totStudents += $enrollments->count();
+            $columns[] = ['label' => 'Att/Wk', 'width' => 40, 'align' => 'center'];
+            $columns[] = ['label' => 'P', 'width' => 24, 'align' => 'right'];
+            $columns[] = ['label' => 'L', 'width' => 24, 'align' => 'right'];
+            $columns[] = ['label' => 'A', 'width' => 24, 'align' => 'right'];
+            $columns[] = ['label' => 'LV', 'width' => 24, 'align' => 'right'];
+            $columns[] = ['label' => 'Rate', 'width' => 38, 'align' => 'right'];
+
+            $rows = [];
+            foreach ($g['rows'] as $r) {
+                $rowCells = [
+                    (string) $r['sl'],
+                    $r['name'] . "\n" . $r['uid'] . ' - ' . $r['meta'],
+                ];
+
+                foreach ($r['cells'] as $c) {
+                    if ((int) $c['working'] === 0) {
+                        $rowCells[] = '-';
+                    } else {
+                        $rowCells[] = $c['attended'] . '/' . $c['working'] . "\n" . number_format((float) $c['rate'], 0) . '%';
+                    }
+                }
+
+                $sum = $r['summary'];
+                $rowCells[] = $sum['attended'] . '/' . $sum['working'];
+                $rowCells[] = (string) $sum['present'];
+                $rowCells[] = (string) $sum['late'];
+                $rowCells[] = (string) $sum['absent'];
+                $rowCells[] = (string) $sum['leave'];
+                $rowCells[] = number_format((float) $sum['rate'], 1) . '%';
+
+                $rows[] = $rowCells;
+            }
+
             $pdfSections[] = [
-                'heading' => $sec->label() . ' — ' . $mStart->format('F Y'),
-                'subheading' => 'Students: ' . $enrollments->count() . ' | Working Days: ' . $totalWorkingDays,
-                'columns' => [
-                    ['label' => 'Roll', 'width' => 38, 'align' => 'right'],
-                    ['label' => 'Student ID', 'width' => 72],
-                    ['label' => 'Student Name', 'width' => 195],
-                    ['label' => 'Attended', 'width' => 48, 'align' => 'right'],
-                    ['label' => 'On Time', 'width' => 48, 'align' => 'right'],
-                    ['label' => 'Late', 'width' => 42, 'align' => 'right'],
-                    ['label' => 'Absent', 'width' => 44, 'align' => 'right'],
-                    ['label' => 'Rate', 'width' => 44, 'align' => 'right'],
-                ],
-                'rows' => $tableRows,
+                'heading' => $g['heading'],
+                'subheading' => $g['subheading'],
+                'font_size' => 7.0,
+                'cell_pad' => 2.2,
+                'columns' => $columns,
+                'rows' => $rows,
             ];
         }
 
-        if ($pdfSections === []) {
-            $pdfSections[] = [
-                'heading' => 'Monthly Student Attendance',
-                'columns' => [
-                    ['label' => 'Roll', 'width' => 38, 'align' => 'right'],
-                    ['label' => 'Student ID', 'width' => 72],
-                    ['label' => 'Student Name', 'width' => 195],
-                    ['label' => 'Attended', 'width' => 48, 'align' => 'right'],
-                    ['label' => 'On Time', 'width' => 48, 'align' => 'right'],
-                    ['label' => 'Late', 'width' => 42, 'align' => 'right'],
-                    ['label' => 'Absent', 'width' => 44, 'align' => 'right'],
-                    ['label' => 'Rate', 'width' => 44, 'align' => 'right'],
-                ],
-                'rows' => [],
-            ];
+        return $pdfSections;
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     */
+    private function buildFilename(string $type, string $period, array $params): string
+    {
+        $prefix = $type === 'teacher' ? 'Teacher' : 'Student';
+        $teacherUid = trim((string) ($params['teacher_uid'] ?? ''));
+
+        if ($type === 'teacher' && $teacherUid !== '' && $period === 'monthly') {
+            $safeUid = preg_replace('/[^A-Za-z0-9\-_]/', '', $teacherUid) ?: 'teacher';
+
+            return "Teacher-{$safeUid}-Attendance-{$params['month']}.pdf";
         }
 
-        $scopeLabel = $sectionId !== null && $sections->isNotEmpty() ? $sections->first()->label() : 'All Classes & Sections';
-
-        $doc = array_merge($baseMeta, [
-            'title' => 'MONTHLY STUDENT ATTENDANCE SUMMARY',
-            'subtitle' => 'Month: ' . $mStart->format('F Y') . '   |   Scope: ' . $scopeLabel . '   |   Working Days: ' . $totalWorkingDays,
-            'summary_items' => [
-                'Total Students: ' . $totStudents,
-                'Working Days Elapsed: ' . $totalWorkingDays,
-                'Academic Year: ' . ($year?->name ?? '-'),
-            ],
-            'sections' => $pdfSections,
-        ]);
-
-        return [$doc, "Student-Attendance-Monthly-{$month}.pdf"];
+        return match ($period) {
+            'daily' => "{$prefix}-Attendance-Daily-{$params['date']}.pdf",
+            'weekly' => "{$prefix}-Attendance-Weekly-{$params['week_start']}.pdf",
+            'monthly' => "{$prefix}-Attendance-Monthly-{$params['month']}.pdf",
+            'yearly' => "{$prefix}-Attendance-Yearly-{$params['year']}.pdf",
+        };
     }
 }

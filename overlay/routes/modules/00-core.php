@@ -93,6 +93,7 @@ Route::post('/attendance/scan', [AttendanceController::class, 'scan'])->name('at
 Route::get('/my-attendance', [AttendanceController::class, 'myAttendance'])->name('attendance.mine');
 Route::get('/attendance/teachers/monthly', [AttendanceController::class, 'monthlyTeachers'])->name('attendance.teachers.monthly');
 Route::get('/attendance/print', [AttendancePrintController::class, 'index'])->name('attendance.print.index')->middleware('can:attendance.print');
+Route::get('/attendance/print/sheet', [AttendancePrintController::class, 'sheet'])->name('attendance.print.sheet')->middleware('can:attendance.print');
 Route::get('/attendance/print/pdf', [AttendancePrintController::class, 'pdf'])->name('attendance.print.pdf')->middleware('can:attendance.print');
 Route::get('/attendance', [AttendanceController::class, 'report'])->name('attendance.report')->middleware('can:attendance.view');
 Route::post('/attendance/mark-student', [AttendanceController::class, 'markStudent'])->name('attendance.student_mark')->middleware('can:attendance.view');

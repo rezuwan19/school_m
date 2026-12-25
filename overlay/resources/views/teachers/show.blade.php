@@ -244,7 +244,7 @@
     </div>
     <div style="display:flex;gap:.4rem;align-items:center;flex-wrap:wrap">
       @can('attendance.print')
-        <a class="btn sm" target="_blank" href="{{ route('attendance.print.pdf', ['type' => 'teacher', 'period' => 'monthly', 'month' => $attendanceHistory['month'], 'teacher_uid' => $teacher->uid]) }}">Print PDF</a>
+        <a class="btn sm" target="_blank" href="{{ route('attendance.print.sheet', ['type' => 'teacher', 'period' => 'monthly', 'month' => $attendanceHistory['month'], 'teacher_uid' => $teacher->uid]) }}">Print PDF</a>
       @endcan
       <form method="get" action="{{ route('teachers.show', $teacher->uid) }}#attendance-history" class="inline" style="display:flex;gap:.4rem;align-items:center">
         <input type="month" name="att_month" value="{{ $attendanceHistory['month'] }}">

@@ -3,11 +3,13 @@
 namespace App\Support;
 
 /**
- * Pure-PHP multi-page A4 PDF 1.4 generator for official Daily & Monthly
- * Teacher and Student Attendance Reports (zero external dependencies).
+ * Pure-PHP multi-page A4 (Portrait & 842x595pt Landscape) PDF 1.4 generator
+ * for Daily, Weekly, Monthly, and Yearly Teacher & Student Attendance Reports
+ * (zero external dependencies).
  *
- * Uses built-in Type1 Helvetica & Helvetica-Bold with clean tables,
- * repeating headers on page breaks, summary strips, and signature lines.
+ * Supports multi-line ("\n") stacked matrix cells, left/center/right alignment,
+ * compact matrix margins & font sizing, repeating headers on page breaks,
+ * shaded holiday/half-day columns, and 3-column official signature blocks.
  */
 class AttendanceReportPdf
 {
@@ -26,22 +28,28 @@ class AttendanceReportPdf
      *   sections: list<array{
      *     heading?: ?string,
      *     subheading?: ?string,
-     *     columns: list<array{label: string, width: float, align?: string}>,
+     *     font_size?: float,
+     *     cell_pad?: float,
+     *     columns: list<array{label: string, width: float, align?: string, fill_gray?: ?float}>,
      *     rows: list<list<string>>,
      *     footer_note?: ?string
      *   }>,
-     *   landscape?: bool
+     *   landscape?: bool,
+     *   compact?: bool,
+     *   signatures?: list<string>
      * }  $doc
      */
     public static function render(array $doc): string
     {
         $landscape = ! empty($doc['landscape']);
-        $pageW = $landscape ? 842.0 : 595.0; // A4
+        $compact = ! empty($doc['compact']);
+        $pageW = $landscape ? 842.0 : 595.0;
         $pageH = $landscape ? 595.0 : 842.0;
-        $marginL = 32.0;
-        $marginR = 32.0;
-        $marginTop = 36.0;
-        $marginBottom = 46.0;
+
+        $marginL = $landscape ? ($compact ? 20.0 : 26.0) : 32.0;
+        $marginR = $landscape ? ($compact ? 20.0 : 26.0) : 32.0;
+        $marginTop = $landscape ? 28.0 : 36.0;
+        $marginBottom = $landscape ? 42.0 : 46.0;
         $usableW = $pageW - $marginL - $marginR;
 
         $pages = [];
@@ -73,6 +81,22 @@ class AttendanceReportPdf
             $text(max($marginL, $rx - $approxW), $yy, $str, $size, $bold, $gray);
         };
 
+        $cellText = static function (float $cx, float $cw, float $yy, string $str, string $align, float $pad, float $size, bool $bold, float $gray) use ($text): void {
+            $plain = self::toPlainAscii($str);
+            if ($plain === '') {
+                return;
+            }
+            $approxW = strlen($plain) * ($size * 0.49);
+            if ($align === 'right') {
+                $tx = max($cx + 1.0, $cx + $cw - $pad - $approxW);
+            } elseif ($align === 'center') {
+                $tx = max($cx + 1.0, $cx + (($cw - $approxW) / 2.0));
+            } else {
+                $tx = $cx + $pad;
+            }
+            $text($tx, $yy, $plain, $size, $bold, $gray);
+        };
+
         $rect = static function (float $x, float $yy, float $w, float $h, float $fillGray = 0.94, ?float $strokeGray = null) use (&$stream): void {
             if ($strokeGray !== null) {
                 $stream[] = sprintf('q %.2F g %.2F G 0.5 w %.2F %.2F %.2F %.2F re B Q', $fillGray, $strokeGray, $x, $yy, $w, $h);
@@ -87,8 +111,8 @@ class AttendanceReportPdf
 
         $drawPageHeader = static function (bool $isFirst) use (&$y, $pageH, $marginTop, $marginL, $pageW, $marginR, $usableW, $doc, $centerText, $text, $rightText, $rect, $line): void {
             $y = $pageH - $marginTop;
-            $centerText($y, strtoupper((string) ($doc['school_name'] ?: 'SCHOOL MANAGEMENT SYSTEM')), $isFirst ? 13.5 : 10.5, true, 0.0);
-            $y -= $isFirst ? 14.0 : 12.0;
+            $centerText($y, strtoupper((string) ($doc['school_name'] ?: 'SCHOOL MANAGEMENT SYSTEM')), $isFirst ? 13.0 : 10.2, true, 0.0);
+            $y -= $isFirst ? 13.5 : 11.5;
 
             if ($isFirst) {
                 $contactParts = array_filter([
@@ -96,34 +120,34 @@ class AttendanceReportPdf
                     ! empty($doc['school_phone']) ? 'Phone: ' . trim((string) $doc['school_phone']) : '',
                 ]);
                 if ($contactParts !== []) {
-                    $centerText($y, implode('  |  ', $contactParts), 8.0, false, 0.30);
-                    $y -= 11.5;
+                    $centerText($y, implode('  |  ', $contactParts), 7.8, false, 0.30);
+                    $y -= 11.0;
                 }
             }
 
-            $centerText($y, (string) $doc['title'], $isFirst ? 11.0 : 9.5, true, 0.08);
-            $y -= 12.0;
+            $centerText($y, (string) $doc['title'], $isFirst ? 10.8 : 9.2, true, 0.08);
+            $y -= 11.5;
 
             if (! empty($doc['subtitle'])) {
-                $centerText($y, (string) $doc['subtitle'], 8.5, false, 0.28);
-                $y -= 10.0;
+                $centerText($y, (string) $doc['subtitle'], 8.2, false, 0.28);
+                $y -= 9.5;
             }
 
             $line($marginL, $y, $pageW - $marginR, $y, 0.9, 0.25);
-            $y -= 11.0;
+            $y -= 10.5;
 
             if ($isFirst) {
-                $text($marginL, $y, 'Generated: ' . (string) $doc['generated_at'], 7.5, false, 0.35);
-                $rightText($pageW - $marginR, $y, 'Printed By: ' . (string) $doc['generated_by'], 7.5, false, 0.35);
-                $y -= 10.0;
+                $text($marginL, $y, 'Generated: ' . (string) $doc['generated_at'], 7.4, false, 0.35);
+                $rightText($pageW - $marginR, $y, 'Printed By: ' . (string) $doc['generated_by'], 7.4, false, 0.35);
+                $y -= 9.5;
 
                 $summaryItems = $doc['summary_items'] ?? [];
                 if ($summaryItems !== []) {
-                    $boxH = 18.0;
+                    $boxH = 17.0;
                     $rect($marginL, $y - $boxH + 4.0, $usableW, $boxH, 0.95, 0.80);
                     $summaryStr = implode('   |   ', $summaryItems);
-                    $centerText($y - 8.5, self::fitText($summaryStr, $usableW - 14.0, 8.2), 8.2, true, 0.12);
-                    $y -= ($boxH + 8.0);
+                    $centerText($y - 8.0, self::fitText($summaryStr, $usableW - 14.0, 8.0), 8.0, true, 0.12);
+                    $y -= ($boxH + 7.0);
                 } else {
                     $y -= 4.0;
                 }
@@ -132,18 +156,29 @@ class AttendanceReportPdf
             }
         };
 
-        $drawTableHeader = static function (array $columns) use (&$y, $marginL, $usableW, $rect, $text, $rightText): void {
-            $hdrH = 18.0;
-            $rect($marginL, $y - $hdrH + 4.0, $usableW, $hdrH, 0.16, 0.16);
+        $drawTableHeader = static function (array $columns, float $hdrFont, float $pad) use (&$y, $marginL, $usableW, $rect, $cellText): void {
+            $maxHdrLines = 1;
+            foreach ($columns as $col) {
+                $parts = explode("\n", (string) $col['label']);
+                if (count($parts) > $maxHdrLines) {
+                    $maxHdrLines = count($parts);
+                }
+            }
+
+            $lineStep = $hdrFont + 1.8;
+            $hdrH = $maxHdrLines > 1 ? max(18.0, ($maxHdrLines * $lineStep) + 5.0) : 18.0;
+            $rect($marginL, $y - $hdrH + 4.0, $usableW, $hdrH, 0.15, 0.15);
+
             $cx = $marginL;
             foreach ($columns as $col) {
                 $cw = (float) $col['width'];
                 $align = (string) ($col['align'] ?? 'left');
-                $label = self::fitText((string) $col['label'], $cw - 6.0, 8.0);
-                if ($align === 'right') {
-                    $rightText($cx + $cw - 3.0, $y - 8.5, $label, 8.0, true, 1.0);
-                } else {
-                    $text($cx + 3.0, $y - 8.5, $label, 8.0, true, 1.0);
+                $parts = explode("\n", (string) $col['label']);
+                $startY = $maxHdrLines > 1 ? ($y - 6.0) : ($y - 8.5);
+                foreach ($parts as $lIdx => $rawLine) {
+                    $lSize = $lIdx === 0 ? $hdrFont : max(5.4, $hdrFont - 0.9);
+                    $fitted = self::fitText($rawLine, $cw - ($pad * 2.0), $lSize);
+                    $cellText($cx, $cw, $startY - ($lIdx * $lineStep), $fitted, $align, $pad, $lSize, $lIdx === 0, 1.0);
                 }
                 $cx += $cw;
             }
@@ -158,8 +193,11 @@ class AttendanceReportPdf
             $heading = trim((string) ($sec['heading'] ?? ''));
             $subheading = trim((string) ($sec['subheading'] ?? ''));
             $rows = $sec['rows'] ?? [];
+            $fontSize = (float) ($sec['font_size'] ?? ($compact ? 7.0 : 8.0));
+            $hdrFont = min(8.0, max(6.0, $fontSize));
+            $cellPad = (float) ($sec['cell_pad'] ?? ($compact ? 2.0 : 3.0));
 
-            $neededStart = ($heading !== '' ? 20.0 : 0.0) + 18.0 + 16.0;
+            $neededStart = ($heading !== '' ? 20.0 : 0.0) + 22.0 + 18.0;
             if ($y - $neededStart < $marginBottom) {
                 $pushPage();
                 $drawPageHeader(false);
@@ -168,14 +206,14 @@ class AttendanceReportPdf
             }
 
             if ($heading !== '') {
-                $text($marginL, $y, $heading, 9.8, true, 0.05);
+                $text($marginL, $y, $heading, 9.5, true, 0.05);
                 if ($subheading !== '') {
-                    $rightText($pageW - $marginR, $y, $subheading, 8.0, false, 0.35);
+                    $rightText($pageW - $marginR, $y, $subheading, 7.8, false, 0.35);
                 }
-                $y -= 13.0;
+                $y -= 12.5;
             }
 
-            $drawTableHeader($columns);
+            $drawTableHeader($columns, $hdrFont, $cellPad);
 
             if ($rows === []) {
                 $rowH = 16.0;
@@ -183,30 +221,62 @@ class AttendanceReportPdf
                 $text($marginL + 6.0, $y - 7.5, 'No records found for this selection.', 8.0, false, 0.45);
                 $y -= $rowH;
             } else {
-                $rowH = 15.5;
+                $baseRowH = $compact ? 14.0 : 15.5;
                 foreach ($rows as $rIdx => $cells) {
+                    $maxLines = 1;
+                    $splitCells = [];
+                    foreach ($columns as $cIdx => $col) {
+                        $raw = (string) ($cells[$cIdx] ?? '');
+                        $lines = $raw === '' ? [''] : explode("\n", $raw);
+                        $splitCells[$cIdx] = $lines;
+                        if (count($lines) > $maxLines) {
+                            $maxLines = count($lines);
+                        }
+                    }
+
+                    $lineStep = $fontSize + 1.6;
+                    $rowH = $maxLines > 1
+                        ? max($baseRowH, ($maxLines * $lineStep) + 4.5)
+                        : $baseRowH;
+
                     if ($y - $rowH < $marginBottom) {
                         $pushPage();
                         $drawPageHeader(false);
                         if ($heading !== '') {
-                            $text($marginL, $y, $heading . ' (cont.)', 9.2, true, 0.15);
-                            $y -= 12.5;
+                            $text($marginL, $y, $heading . ' (cont.)', 9.0, true, 0.15);
+                            $y -= 12.0;
                         }
-                        $drawTableHeader($columns);
+                        $drawTableHeader($columns, $hdrFont, $cellPad);
                     }
 
-                    $fill = ($rIdx % 2 === 1) ? 0.96 : 1.0;
-                    $rect($marginL, $y - $rowH + 4.0, $usableW, $rowH, $fill, 0.88);
+                    $rowFill = ($rIdx % 2 === 1) ? 0.965 : 1.0;
+                    $rect($marginL, $y - $rowH + 4.0, $usableW, $rowH, $rowFill, 0.88);
 
                     $cx = $marginL;
                     foreach ($columns as $cIdx => $col) {
                         $cw = (float) $col['width'];
+                        if (isset($col['fill_gray']) && $col['fill_gray'] !== null) {
+                            $rect($cx, $y - $rowH + 4.0, $cw, $rowH, (float) $col['fill_gray'], 0.88);
+                        } elseif ($compact) {
+                            $line($cx, $y + 4.0, $cx, $y - $rowH + 4.0, 0.35, 0.88);
+                        }
+
                         $align = (string) ($col['align'] ?? 'left');
-                        $val = self::fitText((string) ($cells[$cIdx] ?? ''), $cw - 6.0, 8.0);
-                        if ($align === 'right') {
-                            $rightText($cx + $cw - 3.0, $y - 7.2, $val, 8.0, false, 0.08);
-                        } else {
-                            $text($cx + 3.0, $y - 7.2, $val, 8.0, false, 0.08);
+                        $lines = $splitCells[$cIdx];
+                        $lineCount = count($lines);
+                        $firstLineY = $lineCount > 1
+                            ? ($y - 5.5)
+                            : ($y - ($rowH / 2.0) + 0.6);
+
+                        foreach ($lines as $lIdx => $ln) {
+                            if ($ln === '') {
+                                continue;
+                            }
+                            $isPrimary = ($lineCount > 1 && $lIdx === 0);
+                            $lSize = ($lineCount > 1 && $lIdx > 0) ? max(5.3, $fontSize - 0.9) : $fontSize;
+                            $lGray = ($lineCount > 1 && $lIdx > 0) ? 0.28 : 0.08;
+                            $val = self::fitText($ln, $cw - ($cellPad * 2.0), $lSize);
+                            $cellText($cx, $cw, $firstLineY - ($lIdx * $lineStep), $val, $align, $cellPad, $lSize, $isPrimary, $lGray);
                         }
                         $cx += $cw;
                     }
@@ -216,23 +286,38 @@ class AttendanceReportPdf
 
             if (! empty($sec['footer_note'])) {
                 $y -= 4.0;
-                $text($marginL, $y - 4.0, (string) $sec['footer_note'], 7.6, false, 0.35);
-                $y -= 12.0;
+                $text($marginL, $y - 4.0, (string) $sec['footer_note'], 7.4, false, 0.35);
+                $y -= 11.0;
             }
         }
 
-        // Signature block on last page
-        if ($y - 52.0 < $marginBottom) {
+        // Signature block on last page (3-column in landscape, or custom signatures list)
+        if ($y - 50.0 < $marginBottom) {
             $pushPage();
             $drawPageHeader(false);
         }
-        $sigY = max($marginBottom + 16.0, $y - 36.0);
-        $line($marginL, $sigY, $marginL + 150.0, $sigY, 0.6, 0.35);
-        $text($marginL, $sigY - 11.0, 'Prepared / Printed By', 8.0, false, 0.30);
+        $sigY = max($marginBottom + 15.0, $y - 34.0);
+        $signatures = $doc['signatures'] ?? ($landscape
+            ? ['Prepared By', 'Headmaster', 'Principal']
+            : ['Prepared / Printed By', 'Headmaster / Principal Signature']);
 
-        $rightSigX = $pageW - $marginR - 170.0;
-        $line($rightSigX, $sigY, $pageW - $marginR, $sigY, 0.6, 0.35);
-        $text($rightSigX, $sigY - 11.0, 'Headmaster / Principal Signature', 8.0, true, 0.20);
+        $sigCount = count($signatures);
+        if ($sigCount >= 3) {
+            $sigLineW = min(160.0, ($usableW - 80.0) / $sigCount);
+            $gap = ($usableW - ($sigLineW * $sigCount)) / max(1, $sigCount - 1);
+            foreach ($signatures as $sIdx => $sigLabel) {
+                $sx = $marginL + ($sIdx * ($sigLineW + $gap));
+                $line($sx, $sigY, $sx + $sigLineW, $sigY, 0.6, 0.35);
+                $cellText($sx, $sigLineW, $sigY - 10.5, (string) $sigLabel, 'center', 2.0, 7.8, $sIdx > 0, 0.22);
+            }
+        } else {
+            $line($marginL, $sigY, $marginL + 150.0, $sigY, 0.6, 0.35);
+            $text($marginL, $sigY - 11.0, (string) ($signatures[0] ?? 'Prepared / Printed By'), 8.0, false, 0.30);
+
+            $rightSigX = $pageW - $marginR - 170.0;
+            $line($rightSigX, $sigY, $pageW - $marginR, $sigY, 0.6, 0.35);
+            $text($rightSigX, $sigY - 11.0, (string) ($signatures[1] ?? 'Headmaster / Principal Signature'), 8.0, true, 0.20);
+        }
 
         $pushPage();
 
@@ -241,7 +326,7 @@ class AttendanceReportPdf
         $finalStreams = [];
         foreach ($pages as $idx => $pStream) {
             $pageNum = $idx + 1;
-            $footerY = 22.0;
+            $footerY = 20.0;
             $pStream[] = sprintf('q 0.80 G 0.5 w %.2F %.2F m %.2F %.2F l S Q', $marginL, $footerY + 10.0, $pageW - $marginR, $footerY + 10.0);
             $leftFoot = self::toPdfAscii((string) ($doc['school_name'] ?: 'School SMS') . ' - Official Attendance Report');
             $rightFoot = self::toPdfAscii("Page {$pageNum} of {$totalPages}");
@@ -257,8 +342,8 @@ class AttendanceReportPdf
     /**
      * Scale column widths proportionally to fit usable page width.
      *
-     * @param  list<array{label: string, width: float, align?: string}>  $columns
-     * @return list<array{label: string, width: float, align?: string}>
+     * @param  list<array{label: string, width: float, align?: string, fill_gray?: ?float}>  $columns
+     * @return list<array{label: string, width: float, align?: string, fill_gray?: ?float}>
      */
     private static function normalizeColumnWidths(array $columns, float $usableW): array
     {
@@ -280,9 +365,12 @@ class AttendanceReportPdf
     private static function fitText(string $str, float $maxWidthPt, float $fontSize): string
     {
         $plain = self::toPlainAscii($str);
-        $maxChars = max(3, (int) floor($maxWidthPt / ($fontSize * 0.50)));
+        $maxChars = max(2, (int) floor(max(4.0, $maxWidthPt) / ($fontSize * 0.50)));
         if (strlen($plain) <= $maxChars) {
             return $plain;
+        }
+        if ($maxChars <= 3) {
+            return substr($plain, 0, $maxChars);
         }
 
         return substr($plain, 0, max(1, $maxChars - 2)) . '..';
@@ -295,14 +383,6 @@ class AttendanceReportPdf
      */
     private static function assemblePdf(array $pageStreams, float $pageW, float $pageH): string
     {
-        // Object layout:
-        // 1: Catalog
-        // 2: Pages
-        // 3: Font F1 (Helvetica)
-        // 4: Font F2 (Helvetica-Bold)
-        // For each page i:
-        //   pageObjId = 5 + i*2
-        //   contentObjId = 6 + i*2
         $pageCount = count($pageStreams);
         $kidRefs = [];
         for ($i = 0; $i < $pageCount; $i++) {

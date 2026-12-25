@@ -45,6 +45,35 @@ class SchoolTime
     }
 
     /**
+     * Parse a DateTimeInterface or time/datetime string into CarbonImmutable in school timezone.
+     */
+    private static function parseInTimezone(DateTimeInterface|string|null $value): ?CarbonImmutable
+    {
+        if ($value === null || $value === '' || $value === '-') {
+            return null;
+        }
+
+        $tz = self::timezone();
+
+        if ($value instanceof DateTimeInterface) {
+            return CarbonImmutable::instance($value)->setTimezone($tz);
+        }
+
+        $str = trim($value);
+        if ($str === '' || $str === '-') {
+            return null;
+        }
+
+        if (preg_match('/^\d{1,2}:\d{2}(:\d{2})?$/', $str)) {
+            $dt = CarbonImmutable::createFromFormat(strlen($str) > 5 ? 'H:i:s' : 'H:i', $str, $tz);
+
+            return $dt ?: null;
+        }
+
+        return CarbonImmutable::parse($str, $tz);
+    }
+
+    /**
      * Format a DateTimeInterface or "HH:MM" / "YYYY-MM-DD HH:MM:SS" string into 12h (h:i A) or 24h (H:i).
      */
     public static function fmt(DateTimeInterface|string|null $value, string $fallback = '-'): string
@@ -56,20 +85,47 @@ class SchoolTime
         $pattern = self::is12Hour() ? 'h:i A' : 'H:i';
 
         try {
-            if ($value instanceof DateTimeInterface) {
-                return CarbonImmutable::instance($value)->setTimezone(self::timezone())->format($pattern);
-            }
+            $dt = self::parseInTimezone($value);
 
-            $str = trim($value);
-            if (preg_match('/^\d{1,2}:\d{2}(:\d{2})?$/', $str)) {
-                $dt = CarbonImmutable::createFromFormat(strlen($str) > 5 ? 'H:i:s' : 'H:i', $str, self::timezone());
-
-                return $dt ? $dt->format($pattern) : $str;
-            }
-
-            return CarbonImmutable::parse($str, self::timezone())->format($pattern);
+            return $dt ? $dt->format($pattern) : (is_string($value) ? $value : $fallback);
         } catch (\Throwable) {
             return is_string($value) ? $value : $fallback;
+        }
+    }
+
+    /**
+     * Always format in 12-hour AM/PM (e.g. "08:42 AM", "04:05 PM") regardless of global 12h/24h setting.
+     */
+    public static function fmt12(DateTimeInterface|string|null $value, string $fallback = '-'): string
+    {
+        if ($value === null || $value === '' || $value === '-') {
+            return $fallback;
+        }
+
+        try {
+            $dt = self::parseInTimezone($value);
+
+            return $dt ? $dt->format('h:i A') : (is_string($value) ? $value : $fallback);
+        } catch (\Throwable) {
+            return is_string($value) ? $value : $fallback;
+        }
+    }
+
+    /**
+     * Ultra-compact 12-hour format for 31-day monthly matrices (e.g. "8:42a", "4:05p").
+     */
+    public static function fmt12Compact(DateTimeInterface|string|null $value, string $fallback = ''): string
+    {
+        if ($value === null || $value === '' || $value === '-') {
+            return $fallback;
+        }
+
+        try {
+            $dt = self::parseInTimezone($value);
+
+            return $dt ? strtolower($dt->format('g:ia')) : $fallback;
+        } catch (\Throwable) {
+            return $fallback;
         }
     }
 

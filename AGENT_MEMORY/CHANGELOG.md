@@ -1,5 +1,12 @@
 # Project Changelog
 
+## 2026-12-25
+- **A4 Landscape 4-Period Attendance Print Center & PDF Upgrade (`/attendance/print/sheet` & `/attendance/print/pdf`):**
+  - Added `App\Services\Attendance\AttendanceReportBuilder` (O(1) batched queries for Daily, Weekly Sat–Fri, Monthly 01–31 / split 01–15 & 16–31, and Yearly Jan–Dec across Teachers & Students), `HolidayCalendar::forRange()`, and `SchoolTime::fmt12()` / `fmt12Compact()`.
+  - Added standalone A4 Landscape Blade Print View (`resources/views/attendance/print-landscape.blade.php`, `@page { size: A4 landscape; margin: 7mm; }`, 283mm exact table fit, In/Out 12h AM/PM toggle, Full/Split monthly toggle, `auto_print=1`).
+  - Upgraded pure-PHP `AttendanceReportPdf` for `landscape => true` (`842x595pt` MediaBox, multi-line stacked cells, center align, compact matrix mode, 3-column signature block) and `AttendancePrintController` (`sheet()` + 4-period `pdf()` + strict `! $canSeeHead` Headmaster privacy fix).
+  - Upgraded `print-center.blade.php`, `report.blade.php`, `teachers-monthly.blade.php`, and `teachers/show.blade.php` to wire into the 4-period A4 Landscape workflow, plus `AttendanceLandscapePrintTest` (`10 tests, 216 assertions` passing in WSL2 PHP 8.3).
+
 ## 2026-12-24
 - **Telegram Date & 12h Time + Biometric 12-Hour Display:**
   - Added `SchoolTime::fmtDateTime()` (`d M Y, h:i(:s) A` in 12h mode) and updated all Telegram notifications (`TelegramAlertService`: real-time attendance, personal teacher IN/OUT, daily summary, notices, test alerts) to always include both **Date** and **12-hour Time**.

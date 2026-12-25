@@ -12,7 +12,7 @@
   - **`overlay/`** — 1-to-1 Git-tracked mirror of all customized/added files. **Every edited/created file in `src/` MUST be synced to `overlay/` with 100% SHA-256 hash parity.**
 - **GitHub Repository:** `https://github.com/rezuwan19/school_m.git` (branch: `main`).
 - **Production Server (Termux on Android):**
-  - Host: `192.168.0.116`, SSH Port: `8022`, User: `u0_a270`, PHP `8.5.13`, MariaDB (`ams`).
+  - Host: `192.168.0.224`, SSH Port: `8022`, User: `u0_a270`, PHP `8.5.13`, MariaDB (`ams`).
   - App path: `~/projects/ams/src` (and `~/projects/ams/overlay`).
   - Local HTTP server port: `127.0.0.1:8080`, exposed publicly via **Cloudflare Tunnel** at `https://ams.antbogura.com.bd`.
   - **Uploaded Files Storage (`CRITICAL`):** `~/projects/ams/src/storage/app/private` is symlinked to `~/ServerData/ams/uploads` (native Termux Linux ext4). **NEVER point uploads to `/sdcard/...`** — Android FUSE breaks Flysystem `chmod`/`LOCK_EX` and writes 0-byte files!

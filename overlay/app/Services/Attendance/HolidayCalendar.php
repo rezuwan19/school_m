@@ -93,6 +93,87 @@ class HolidayCalendar
     }
 
     /**
+     * Batched calendar metadata for a date range (1 DB query for custom holidays + weekly holidays + half-day rules).
+     *
+     * @return array<string, array{
+     *   date: string,
+     *   dow: string,
+     *   dow_label: string,
+     *   is_holiday: bool,
+     *   kind: ?string,
+     *   title: ?string,
+     *   is_half_day: bool,
+     *   half_day_end: ?string
+     * }>
+     */
+    public function forRange(string $startDate, string $endDate): array
+    {
+        $start = new DateTimeImmutable($startDate);
+        $end = new DateTimeImmutable($endDate);
+        if ($end < $start) {
+            [$start, $end] = [$end, $start];
+        }
+
+        $startStr = $start->format('Y-m-d');
+        $endStr = $end->format('Y-m-d');
+
+        $customs = SchoolHoliday::query()
+            ->whereBetween('holiday_date', [$startStr, $endStr])
+            ->get()
+            ->keyBy(fn ($h) => $h->holiday_date instanceof \DateTimeInterface
+                ? $h->holiday_date->format('Y-m-d')
+                : substr((string) $h->holiday_date, 0, 10));
+
+        $weeklyDays = $this->weeklyDays();
+
+        $rawHalfDay = Setting::get('attendance.half_day_weekday');
+        $halfDayWeekday = strtolower(trim($rawHalfDay === null ? 'sat' : (string) $rawHalfDay));
+        $rawHalfDayEnd = trim((string) Setting::get('attendance.half_day_end_time', '13:00'));
+        $halfDayEnd = preg_match('/^\d{2}:\d{2}$/', $rawHalfDayEnd) ? $rawHalfDayEnd : '13:00';
+        $hasHalfDayRule = $halfDayWeekday !== '' && array_key_exists($halfDayWeekday, self::WEEKDAYS);
+
+        $map = [];
+        $cur = $start;
+        while ($cur <= $end) {
+            $dStr = $cur->format('Y-m-d');
+            $dow = strtolower($cur->format('D'));
+            $dowLabel = self::WEEKDAYS[$dow] ?? ucfirst($dow);
+
+            $custom = $customs->get($dStr);
+            $isHoliday = false;
+            $kind = null;
+            $title = null;
+
+            if ($custom) {
+                $isHoliday = true;
+                $kind = $custom->type ?: 'custom';
+                $title = (string) $custom->title;
+            } elseif (in_array($dow, $weeklyDays, true)) {
+                $isHoliday = true;
+                $kind = 'weekly';
+                $title = 'Weekly Holiday (' . $dowLabel . ')';
+            }
+
+            $isHalfDay = ! $isHoliday && $hasHalfDayRule && $dow === $halfDayWeekday;
+
+            $map[$dStr] = [
+                'date' => $dStr,
+                'dow' => $dow,
+                'dow_label' => $dowLabel,
+                'is_holiday' => $isHoliday,
+                'kind' => $kind,
+                'title' => $title,
+                'is_half_day' => $isHalfDay,
+                'half_day_end' => $isHalfDay ? $halfDayEnd : null,
+            ];
+
+            $cur = $cur->modify('+1 day');
+        }
+
+        return $map;
+    }
+
+    /**
      * Load fixed Bangladesh Government mandatory holidays for a given calendar year.
      */
     public function seedGovernmentHolidays(int $year, ?int $userId = null): int
