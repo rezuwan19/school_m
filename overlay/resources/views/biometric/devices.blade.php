@@ -1,13 +1,6 @@
 @extends('layout')
 @section('title', 'Biometric Devices')
 @section('content')
-<div class="page-head">
-  <div>
-    <h1>Biometric Devices</h1>
-    <p class="page-head-sub">Manage ZKTeco SenseFace 2A terminals, ADMS TA Push tokens, live Online/Offline status (threshold: {{ $offlineMinutes }} min), and communication logs.</p>
-  </div>
-</div>
-
 @include('biometric._subnav')
 
 @if (session('rotated_token_value'))
@@ -19,30 +12,6 @@
     <p class="mute" style="margin-top:.4rem;font-size:.82rem">Send via header <code>X-Biometric-Token</code> or query parameter <code>?token=...</code> if configured on proxy/device.</p>
   </div>
 @endif
-
-<div class="card inset-panel" style="margin-bottom:1rem">
-  <span class="eyebrow">ZKTeco SenseFace 2A · ADMS / TA Push Setup Guide</span>
-  <h2 style="margin:.2rem 0 .35rem">Device Cloud Server Configuration</h2>
-  <div class="row" style="gap:.75rem">
-    <div>
-      <div class="mute" style="font-size:.8rem">Server Mode</div>
-      <strong>ADMS / TA Push (HTTP/HTTPS)</strong>
-    </div>
-    <div>
-      <div class="mute" style="font-size:.8rem">Server Domain / IP</div>
-      <code class="num">{{ $admsHost }}</code>
-    </div>
-    <div>
-      <div class="mute" style="font-size:.8rem">Server Port</div>
-      <code class="num">{{ $admsPort }}</code>
-    </div>
-    <div>
-      <div class="mute" style="font-size:.8rem">ADMS Endpoint</div>
-      <code class="num">{{ $admsEndpoint }}</code>
-    </div>
-  </div>
-  <p class="mute" style="margin-top:.5rem;font-size:.82rem">Register the device Serial Number (SN) below before enabling Cloud Server Push on the terminal. Unregistered or disabled serial numbers are rejected and logged below.</p>
-</div>
 
 <div class="card" style="margin-bottom:1rem">
   <div class="card-header">
